@@ -208,8 +208,10 @@ The cloud client uses the device's returned scope ID and relative paths:
    launch Native's bounded inspection process; it is not a task or an allowlist.
 6. `prepare_dispatch`: save a random 32-character lowercase hexadecimal
    `request_id` before calling. Supply the exact device, `selection` (scope ID
-   and relative project path), brief and `native_options`. Select a provider;
-   omit optional fields to use Native defaults, and include required provider
+   and relative project path), brief and `native_options`. Select a provider and
+   choose `budget` explicitly as a positive duration or `unlimited`; unlimited
+   needs Native feature `execution-budget-v1`. Omit other optional fields to
+   use Native defaults, and include required provider
    options when advertised.
 7. `dispatch_task`: confirm the returned operation exactly once. On uncertainty,
    resolve that same operation. Never replace it or switch device automatically.
@@ -404,7 +406,8 @@ python3 scripts/e2e_native_connect.py \
 ```
 
 This scenario first browses descendants created after approval, paginates hidden
-and non-UTF-8 names, reads exact byte ranges, inspects structural Git markers,
+names (non-UTF-8 on Linux and normalization-stable Unicode on macOS), reads exact
+byte ranges, inspects structural Git markers,
 rejects scope escapes and, on Linux, reads an owned child of the automatic whole
 `/tmp` scope. Fresh public Native profile previews and canonical observations
 check that browsing created no project pins, operations or tasks. Requested-byte
@@ -413,6 +416,17 @@ diagnostics, audit and metrics; authorized response captures remain separate.
 
 `--compact-routes` exercises scope-relative selection and compact request bindings
 without project pins. Omitting it retains the legacy project-alias scenario.
+
+Add `--unlimited-budget-cases` to the command above to keep the first completion
+task at an explicit `30s` and use explicit `unlimited` for the second completion
+and cancellation tasks. This requires `--compact-routes` and Native
+`execution-budget-v1` support. The receipt must preserve each selected budget;
+unlimited cancellation must prove an empty deadline, requested empty-scope
+termination and native worker Wait. Finite cancellation retains its
+Wait-before-deadline check. Control/observation waits stay bounded in both cases.
+The summary reports `max_task_budget_seconds: null` for this matrix because it
+has no finite maximum task execution budget; the individual receipt budgets
+remain explicit.
 
 It then runs two local embedded connectors and three literal fixture tasks,
 with a four-attempt safety cap and one active task at a time. It uses no paid
