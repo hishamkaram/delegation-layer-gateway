@@ -327,7 +327,7 @@ def native_capture_complete(value):
     )
 
 
-def require_requested_closure(closure, task_id):
+def require_requested_closure(closure, task_id, *, unlimited=False):
     # Input is the maintained validator's canonical, identity-bound root view.
     task = closure["tasks"][task_id]
     termination = task["termination"]
@@ -335,7 +335,12 @@ def require_requested_closure(closure, task_id):
         termination["cause"] == "requested" and termination["scope_empty"] is True,
         "canonical termination was not requested and empty",
     )
+    require(isinstance(task.get("worker_wait"), dict), "canonical worker Wait missing")
     waited = datetime.fromisoformat(task["worker_wait"]["observed_at"])
+    if unlimited:
+        require(task["intent"]["deadline"] == "", "unlimited task acquired a deadline")
+        return
+    require(task["intent"]["deadline"] != "", "finite task has no deadline")
     deadline = datetime.fromisoformat(task["intent"]["deadline"])
     require(
         waited < deadline, "actual native Wait completed only after the task budget"

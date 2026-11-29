@@ -1279,6 +1279,46 @@ class HarnessBoundaryTests(unittest.TestCase):
         with self.assertRaises(e2e_local.ProofFailure):
             e2e_local.require_requested_closure({"tasks": {"task": task}}, "task")
 
+    def test_cancel_proof_requires_the_explicit_budget_kind_to_match_deadline(self):
+        for unlimited, deadline, accepted in (
+            (True, "", True),
+            (True, "2026-01-01T00:00:30Z", False),
+            (False, "", False),
+        ):
+            with self.subTest(unlimited=unlimited, deadline=deadline):
+                task = {
+                    "termination": {"cause": "requested", "scope_empty": True},
+                    "worker_wait": {"observed_at": "2026-01-01T00:00:02Z"},
+                    "intent": {"deadline": deadline},
+                }
+                closure = {"tasks": {"task": task}}
+                if accepted:
+                    e2e_local.require_requested_closure(
+                        closure, "task", unlimited=unlimited
+                    )
+                else:
+                    with self.assertRaises(e2e_local.ProofFailure):
+                        e2e_local.require_requested_closure(
+                            closure, "task", unlimited=unlimited
+                        )
+
+    def test_unlimited_cancel_proof_still_requires_native_wait_and_empty_scope(self):
+        task = {
+            "termination": {"cause": "requested", "scope_empty": False},
+            "worker_wait": {"observed_at": "2026-01-01T00:00:02Z"},
+            "intent": {"deadline": ""},
+        }
+        with self.assertRaises(e2e_local.ProofFailure):
+            e2e_local.require_requested_closure(
+                {"tasks": {"task": task}}, "task", unlimited=True
+            )
+        task["termination"]["scope_empty"] = True
+        del task["worker_wait"]
+        with self.assertRaisesRegex(e2e_local.ProofFailure, "worker Wait missing"):
+            e2e_local.require_requested_closure(
+                {"tasks": {"task": task}}, "task", unlimited=True
+            )
+
     def test_context_tokens_are_only_hashed_wire_guards(self):
         guard = e2e_local.context_guard("local-project-path-canary")
         self.assertEqual(len(guard), 69)

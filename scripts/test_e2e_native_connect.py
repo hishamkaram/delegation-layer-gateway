@@ -4,15 +4,22 @@ import argparse
 import base64
 import contextlib
 import copy
+import hashlib
 import io
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+import unicodedata
 from unittest import mock
 
 import e2e_local
-from e2e_native_connect import NativeConnectHarness, configure_arguments
+from e2e_native_connect import (
+    NativeConnectHarness,
+    configure_arguments,
+    filesystem_fixture_name,
+)
 
 
 class WorkspaceSelectionTests(unittest.TestCase):
@@ -32,9 +39,11 @@ class WorkspaceSelectionTests(unittest.TestCase):
 
 
 class CompactPreparationControllerTests(unittest.TestCase):
-    def controller(self, compact):
+    def controller(self, compact, *, unlimited_cases=False):
         harness = object.__new__(NativeConnectHarness)
-        harness.args = SimpleNamespace(compact_routes=compact)
+        harness.args = SimpleNamespace(
+            compact_routes=compact, unlimited_budget_cases=unlimited_cases
+        )
         harness.operations = {}
         harness.responses = []
         harness.summary = {"stages": []}
@@ -100,6 +109,165 @@ class CompactPreparationControllerTests(unittest.TestCase):
             },
         )
 
+    def test_explicit_unlimited_cases_keep_finite_control_and_record_waiting_choices(
+        self,
+    ):
+        for enabled, brief, expected in (
+            (False, "DELEGATE_PRIVATE_SILENCE_WAIT", "30s"),
+            (True, "Return the fixture sentence.", "30s"),
+            (True, "DELEGATE_PRIVATE_SILENCE_WAIT canary", "unlimited"),
+        ):
+            with self.subTest(enabled=enabled, brief=brief):
+                harness, root = self.controller(True, unlimited_cases=enabled)
+                prepared = harness.prepare(root, brief)
+                request = harness.operations[prepared["operation_id"]][
+                    "prepare_request"
+                ]
+                self.assertEqual(request["native_options"]["budget"], expected)
+                self.assertEqual(
+                    harness.mcp.call_args_list[0], harness.mcp.call_args_list[1]
+                )
+
+    def test_unlimited_matrix_does_not_claim_a_finite_maximum_task_budget(self):
+        def initialize(harness, args, _interruptions):
+            harness.args = args
+            harness.summary = {"max_task_budget_seconds": 30}
+
+        for enabled, maximum in ((False, 30), (True, None)):
+            with (
+                self.subTest(enabled=enabled),
+                mock.patch.object(e2e_local.Harness, "__init__", initialize),
+            ):
+                harness = NativeConnectHarness(
+                    SimpleNamespace(
+                        compact_routes=True, unlimited_budget_cases=enabled
+                    ),
+                    mock.Mock(),
+                )
+                self.assertEqual(harness.summary["max_task_budget_seconds"], maximum)
+
+    def receipt_case(self, unlimited):
+        harness, root = self.controller(True, unlimited_cases=True)
+        harness.gateway_id = "gateway"
+        root.context = {"root_token": "owned-root-token"}
+        brief = "DELEGATE_PRIVATE_SILENCE_WAIT" if unlimited else "fixture brief"
+        prepared = harness.prepare(root, brief)
+        request = harness.operations[prepared["operation_id"]]["prepare_request"]
+        project_token, workspace_token = "owned-project-token", "owned-workspace-token"
+
+        def guard(token):
+            return "ctx1_" + hashlib.sha256(token.encode()).hexdigest()
+
+        brief_sha = hashlib.sha256(brief.encode()).hexdigest()
+        binding = json.dumps(
+            {
+                "v": 4,
+                "kind": "dispatch",
+                "gateway": harness.gateway_id,
+                "device": root.device,
+                "operation": prepared["operation_id"],
+                "task": prepared["task_id"],
+                "project_alias": prepared["operation_id"],
+                "context": {
+                    "root": guard(root.context["root_token"]),
+                    "project": guard(project_token),
+                },
+                "route": {
+                    **request["selection"],
+                    "request_id": request["request_id"],
+                    "input_format": "dispatch-v1",
+                    "workspace_guard": guard(workspace_token),
+                },
+                "brief": {"present": True, "sha256": brief_sha},
+            }
+        )
+        receipt = {
+            "task_id": prepared["task_id"],
+            "root_token": root.context["root_token"],
+            "project_token": project_token,
+            "workspace_constraint": {
+                "token": workspace_token,
+                "relative_project": "nested",
+            },
+            "origin": {
+                "binding": binding,
+                "gateway_request_sha256": hashlib.sha256(binding.encode()).hexdigest(),
+            },
+            "brief_sha256": brief_sha,
+            "spec_sha256": "a" * 64,
+            "execution_options": {
+                "provider": "pi:json",
+                "budget_nanoseconds": 0 if unlimited else 30_000_000_000,
+                "budget_unlimited": unlimited,
+            },
+        }
+        return harness, root, prepared, receipt
+
+    def test_compact_receipt_rejects_budget_value_and_kind_mismatches(self):
+        for unlimited in (False, True):
+            with self.subTest(unlimited=unlimited):
+                harness, root, prepared, receipt = self.receipt_case(unlimited)
+                harness.check_compact_receipt(root, prepared, receipt)
+                for field, value in (
+                    ("budget_nanoseconds", 30_000_000_000 if unlimited else 0),
+                    ("budget_unlimited", not unlimited),
+                ):
+                    changed = copy.deepcopy(receipt)
+                    changed["execution_options"][field] = value
+                    with (
+                        self.subTest(field=field),
+                        self.assertRaisesRegex(
+                            e2e_local.ProofFailure,
+                            "explicitly selected execution budget",
+                        ),
+                    ):
+                        harness.check_compact_receipt(root, prepared, changed)
+
+    def test_cancellation_proof_uses_the_recorded_budget_kind(self):
+        for compact, budget, unlimited in (
+            (True, "unlimited", True),
+            (True, "30s", False),
+            (False, None, False),
+        ):
+            with self.subTest(compact=compact, budget=budget):
+                harness, _ = self.controller(compact)
+                root = mock.Mock()
+                root.approval = {"id": "approval", "revision": 1}
+                root.tasks = ["a" * 32]
+                root.command.return_value = {"workspace": {"enabled": False}}
+                harness.roots = [root]
+                prepared = {
+                    "operation_id": "operation",
+                    "task_id": "a" * 32,
+                    "expires_at": "2026-01-01T00:00:30Z",
+                }
+                root.resolved = prepared
+                harness.prepare = mock.Mock(return_value=prepared)
+                harness.operations = {
+                    "operation": {
+                        "cancellation_id": "cancel",
+                        "prepare_request": {"native_options": {"budget": budget}},
+                    }
+                }
+                harness.mcp = mock.Mock(return_value=prepared)
+                harness.restart_gateway = mock.Mock()
+                harness.until = mock.Mock()
+                harness.await_operation = mock.Mock()
+                harness.assert_compact_receipt = mock.Mock()
+                harness.assert_fixture_attempts = mock.Mock()
+                harness.check_canaries = mock.Mock()
+                closure = {"tasks": {}}
+                harness.acceptance = SimpleNamespace(
+                    supervisor=SimpleNamespace(
+                        read_managed_closure=mock.Mock(return_value=closure)
+                    )
+                )
+                with mock.patch(
+                    "e2e_native_connect.require_requested_closure"
+                ) as proof:
+                    harness.recovery_scenarios()
+                proof.assert_called_once_with(closure, "a" * 32, unlimited=unlimited)
+
     def test_compact_replay_rejects_replacement_identity(self):
         harness, root = self.controller(True)
         harness.mcp.side_effect = [
@@ -146,8 +314,27 @@ class CompactPreparationControllerTests(unittest.TestCase):
         parser = argparse.ArgumentParser()
         configure_arguments(parser)
         self.assertFalse(parser.parse_args([]).compact_routes)
+        self.assertFalse(parser.parse_args([]).unlimited_budget_cases)
         self.assertTrue(parser.parse_args(["--compact-routes"]).compact_routes)
+        self.assertTrue(
+            parser.parse_args(["--unlimited-budget-cases"]).unlimited_budget_cases
+        )
         self.assertIn("--compact-routes", parser.format_help())
+
+    def test_unlimited_cases_refuse_legacy_routes_before_creating_a_harness(self):
+        from e2e_native_connect import main
+
+        args = SimpleNamespace(
+            capture_native=False, compact_routes=False, unlimited_budget_cases=True
+        )
+        with (
+            mock.patch("e2e_native_connect.os.umask"),
+            mock.patch("e2e_native_connect.arguments", return_value=args),
+            mock.patch("e2e_native_connect.NativeConnectHarness") as constructor,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(main([]), 1)
+        constructor.assert_not_called()
 
     def test_pending_preparation_keeps_request_identity(self):
         harness, _root = self.controller(True)
@@ -212,6 +399,48 @@ class CompactPreparationControllerTests(unittest.TestCase):
 
 
 class FilesystemControllerFailureTests(unittest.TestCase):
+    def test_darwin_fixture_keeps_a_hidden_non_ascii_name_valid_for_utf8_filesystems(
+        self,
+    ):
+        name = filesystem_fixture_name("darwin")
+        decoded = name.decode("utf-8", errors="strict")
+        self.assertTrue(decoded.startswith("."))
+        self.assertFalse(decoded.isascii())
+        self.assertEqual(unicodedata.normalize("NFC", decoded), decoded)
+        self.assertEqual(unicodedata.normalize("NFD", decoded), decoded)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / decoded
+            path.write_bytes(b"binary\x00\xff")
+            self.assertEqual(path.read_bytes(), b"binary\x00\xff")
+
+    def test_linux_fixture_retains_non_utf8_filename_coverage(self):
+        name = filesystem_fixture_name("linux")
+        with self.assertRaises(UnicodeDecodeError):
+            name.decode("utf-8", errors="strict")
+
+    def test_darwin_listing_rejects_changed_or_missing_filename_text(self):
+        for text in ({}, {"name": "changed"}):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                workspace = base / "workspace"
+                workspace.mkdir()
+                root = SimpleNamespace(base=base, workspace=workspace, device="device")
+                harness = object.__new__(NativeConnectHarness)
+                harness.filesystem_canary = b"owned-file-canary"
+                harness.require_read_only_state = mock.Mock(return_value={"scopes": []})
+                harness.directory_pages = mock.Mock(
+                    return_value={".requested-λ.bin".encode(): dict(text)}
+                )
+                harness.read_exact_file = mock.Mock()
+                with (
+                    mock.patch("e2e_native_connect.sys.platform", "darwin"),
+                    self.assertRaisesRegex(
+                        e2e_local.ProofFailure, "UTF-8 name changed"
+                    ),
+                ):
+                    harness.filesystem_scenarios(root, "workspace-scope")
+                harness.read_exact_file.assert_not_called()
+
     @contextlib.contextmanager
     def diagnostic_controller(self, *, encoded):
         with tempfile.TemporaryDirectory() as temporary:

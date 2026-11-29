@@ -35,6 +35,13 @@ from e2e_local import (
 FILESYSTEM_RANGE_BYTES = 17
 
 
+def filesystem_fixture_name(platform):
+    # The native Home filesystem rejected the non-UTF-8 fixture with EILSEQ.
+    return (
+        ".requested-λ.bin".encode() if platform == "darwin" else b".requested-\xff.bin"
+    )
+
+
 def preparation_identity(value):
     identity = dict(value)
     # Go may return a local offset before persistence and UTC after lookup.
@@ -58,6 +65,8 @@ class NativeConnectHarness(Harness):
 
     def __init__(self, args, interruptions):
         super().__init__(args, interruptions)
+        if getattr(args, "unlimited_budget_cases", False):
+            self.summary["max_task_budget_seconds"] = None
         self.embedded_connector_invocations = []
         # The existing directory owner retains temp fixtures until every owned
         # process and canonical Native lifetime has joined successfully.
@@ -251,6 +260,12 @@ class NativeConnectHarness(Harness):
     def prepare(self, root, brief):
         if not self.compact_routes:
             return super().prepare(root, brief)
+        budget = (
+            "unlimited"
+            if getattr(self.args, "unlimited_budget_cases", False)
+            and brief.startswith("DELEGATE_PRIVATE_SILENCE_WAIT")
+            else "30s"
+        )
         request = {
             "device_id": root.device,
             "request_id": uuid.uuid4().hex,
@@ -259,7 +274,7 @@ class NativeConnectHarness(Harness):
             "native_options": {
                 "provider": "pi:json",
                 "permission": "read-only",
-                "budget": "30s",
+                "budget": budget,
                 "model": "openai/gpt-4.1",
             },
         }
@@ -373,6 +388,14 @@ class NativeConnectHarness(Harness):
             receipt["execution_options"]["provider"] == "pi:json",
             "Native observed execution facts were lost",
         )
+        budget = request["native_options"]["budget"]
+        options = receipt["execution_options"]
+        require(
+            options["budget_nanoseconds"]
+            == (0 if budget == "unlimited" else 30_000_000_000)
+            and bool(options.get("budget_unlimited", False)) == (budget == "unlimited"),
+            "Native receipt changed the explicitly selected execution budget",
+        )
         self.summary.setdefault("compact_receipts", []).append(
             {
                 "device_id": root.device,
@@ -381,6 +404,7 @@ class NativeConnectHarness(Harness):
                 "request_id": request["request_id"],
                 "request_version": binding["v"],
                 "request_kind": binding["kind"],
+                "execution_budget": budget,
                 "scope_id": route["scope_id"],
                 "relative_path": route["relative_path"],
                 "spec_sha256": receipt["spec_sha256"],
@@ -490,7 +514,7 @@ class NativeConnectHarness(Harness):
         directory = root.workspace / "browse-after-approval"
         directory.mkdir(mode=0o700)
         expected = self.filesystem_file_bytes()
-        unusual = b".requested-\xff.bin"
+        unusual = filesystem_fixture_name(sys.platform)
         (directory / os.fsdecode(unusual)).write_bytes(expected)
         (directory / "plain.txt").write_bytes(b"ordinary\n")
         git = directory / ".git"
@@ -508,7 +532,12 @@ class NativeConnectHarness(Harness):
         rows = self.directory_pages(
             selection, {unusual, b"plain.txt", b".git", b"escape"}
         )
-        require("name" not in rows[unusual], "non-UTF-8 name became lossy text")
+        try:
+            expected_name = unusual.decode("utf-8")
+        except UnicodeDecodeError:
+            require("name" not in rows[unusual], "non-UTF-8 name became lossy text")
+        else:
+            require(rows[unusual].get("name") == expected_name, "UTF-8 name changed")
         self.read_exact_file(
             {
                 "device_id": root.device,
@@ -899,7 +928,14 @@ class NativeConnectHarness(Harness):
         closure = self.acceptance.supervisor.read_managed_closure(
             root.state, tuple(root.tasks)
         )
-        require_requested_closure(closure, prepared["task_id"])
+        unlimited = (
+            self.compact_routes
+            and self.operations[prepared["operation_id"]]["prepare_request"][
+                "native_options"
+            ]["budget"]
+            == "unlimited"
+        )
+        require_requested_closure(closure, prepared["task_id"], unlimited=unlimited)
         self.mcp("cancel_task", cancel)
         self.assert_fixture_attempts(3)
         root.release_fixture_gate()
@@ -914,6 +950,11 @@ def configure_arguments(parser):
         "--compact-routes",
         action="store_true",
         help="prove scope-relative compact v4 Native dispatch; default retains the legacy project-alias scenario",
+    )
+    parser.add_argument(
+        "--unlimited-budget-cases",
+        action="store_true",
+        help="exercise finite completion and unlimited completion/cancellation; requires --compact-routes and Native execution-budget-v1",
     )
 
 
@@ -930,6 +971,10 @@ def main(argv=None):
         require(
             not args.capture_native,
             "Native connect requires direct candidate execution",
+        )
+        require(
+            not args.unlimited_budget_cases or args.compact_routes,
+            "unlimited budget cases require --compact-routes",
         )
         return NativeConnectHarness(args, interruptions).run()
     except Exception as error:
