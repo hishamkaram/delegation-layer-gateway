@@ -1,5 +1,41 @@
 # Release assessment
 
+## Gateway 0.3.0 and Delegate 0.10.0 — 29 November 2026
+
+Gateway **0.3.0** pairs with Delegate **0.10.0** for explicit execution budgets.
+Every new task turn chooses a positive duration or exact `unlimited`; omission
+does not select a default. Gateway preserves the Native-owned choice and checks
+destination capabilities. Unlimited tasks retain supervision and cancellation;
+they do not keep a completed provider turn alive. Protocol identifiers and the
+source-release distribution model are unchanged.
+Clients that omitted a budget on new preparations must now supply one; those
+requests are refused rather than defaulted.
+
+The budget feature passed Gateway Linux/macOS/harness CI at `3f93c93c` and all
+22 Native CI checks at `246e52d8` before squash merges. The installed Codex
+provider with candidate Native `f4c5b566` and Gateway runtime `4683e11e` on physical
+Home macOS also completed explicit finite and unlimited tasks and was cancelled
+after starting a real command. Accepted canary results, canonical
+worker Wait, empty process scopes and owned-process cleanup were verified.
+That run used isolated candidate Gateway/Native processes, not the deployed
+production cloud path. Earlier literal-provider tests separately covered
+restart/reconnect, same-operation retry and receipt representation.
+
+Publication uses the versioned, reviewed source and its final CI results;
+the GitHub release notes record the exact published commits and checks. Native
+distribution publication additionally requires its successful main build/install
+artifact. Source tags and release publication do not upgrade an installed Mac or
+deploy a running Gateway.
+
+**Unverified in these budget runs:** provider-native continuation in those Codex
+turns, production cloud-client transport and login, original Office rollout,
+an OAuth refresh exchange and seven elapsed days
+without reauthentication. Earlier cloud/provider evidence retains its original
+revision scope. These limits are unchanged by the version-only preparation.
+
+The dated checkpoints below retain their historical state; GitHub releases own
+publication status.
+
 ## Remote Delegate candidate — 22 November 2026
 
 Source metadata prepares Gateway **0.2.0** and Delegate **0.9.0**. Neither release

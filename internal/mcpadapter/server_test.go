@@ -124,8 +124,8 @@ func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing
 	if info.Name != "delegation-layer-gateway" {
 		t.Fatalf("public MCP software name = %q, want delegation-layer-gateway", info.Name)
 	}
-	if info.Version != "0.2.0" {
-		t.Fatalf("public MCP software version = %q, want 0.2.0", info.Version)
+	if info.Version != "0.3.0" {
+		t.Fatalf("public MCP software version = %q, want 0.3.0", info.Version)
 	}
 	result, err := session.ListTools(t.Context(), nil)
 	listed := checked(t, result, err)
