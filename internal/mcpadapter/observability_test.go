@@ -1,6 +1,7 @@
 package mcpadapter
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -29,7 +30,11 @@ func TestToolEncodingFallbackIsRecordedAsErrorWithoutContent(t *testing.T) {
 	events := &toolEvents{}
 	adapter := &Adapter{options: Options{Recorder: events}}
 	value := DevicePage{Devices: []Device{{Name: strings.Repeat(privateCanary, (1<<20)/len(privateCanary)+1)}}}
-	result := recordedToolResult(adapter, domain.Actor{Principal: "principal"}, validator, Envelope[DevicePage]{Data: &value}, "", nil)
+	scope, err := newResponseBudget(0).scope(responseFramingMargin)
+	check(t, err)
+	t.Cleanup(scope.close)
+	ctx := context.WithValue(t.Context(), responseScopeKey{}, scope)
+	result := recordedToolResult(ctx, adapter, domain.Actor{Principal: "principal"}, validator, Envelope[DevicePage]{Data: &value}, "", nil)
 	expectError[DevicePage](t, result, "evidence_invalid")
 	if len(events.values) != 1 || events.values[0] != (observability.Event{Code: observability.MCPToolErrorReady, Principal: "principal"}) {
 		t.Fatal("encoding fallback was recorded as successful data or leaked a caller value")

@@ -22,6 +22,8 @@ import (
 	"github.com/hishamkaram/delegation-layer-gateway/internal/observability"
 )
 
+const serverInstructions = "Select a device explicitly. An unrestricted profile permits an absolute_path or absolute_path_base64 for filesystem browsing and cwd selection with normal OS symlink semantics. A workspace profile uses approved workspace and automatic OS temporary scope IDs with relative_path. Base64 selectors preserve unusual Unix names for file reads and device cwd. File access requires both task:dispatch and task:read. Inspect Native capabilities as dated advice; Native owns execution choices and defaults. Prepare using a stable request_id, selection and native_options with an explicit positive budget duration or unlimited; retain the returned operation ID before confirmation. For a follow-up, use prepare_continuation with the saved predecessor operation handle, explicit device_id and a stable new request_id; supply overrides.budget explicitly for each new turn; omitted selection, brief and other overrides inherit the saved Native task. Confirm the returned successor with dispatch_task. Native task history, details, status, events, logs and results can also be read by device and task ID without creating a Gateway operation; this selector grants no mutation authority. Read the closed Native catalog for context, provider, capability, workspace, checkpoint, team and schedule metadata. Use reply_to_task or steer_task only with a saved attributed operation and stable message_id. Reuse the same request or operation identity after uncertainty, never create replacement work. Historical project_alias tools remain available for old handles. Accepted results and confirmed execution closure are separate. Same device account is one trust boundary; a scope is not an OS sandbox."
+
 type Options struct {
 	Filesystem    FilesystemTools
 	Registry      Registry
@@ -36,11 +38,14 @@ type Options struct {
 	Now           func() time.Time
 }
 type Adapter struct {
-	options     Options
-	server      *mcp.Server
-	handler     http.Handler
-	metadataURL string
-	limits      *httpguard.RateLimits
+	responseBudget  *responseByteBudget
+	discoveryCharge int64
+	registeredTools []*mcp.Tool
+	options         Options
+	server          *mcp.Server
+	handler         http.Handler
+	metadataURL     string
+	limits          *httpguard.RateLimits
 }
 
 func New(options Options) (*Adapter, error) {
@@ -62,10 +67,22 @@ func New(options Options) (*Adapter, error) {
 	// allowlisted audit/metrics path may write application observability.
 	quiet := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	// Older versions require batches; this boundary admits one RPC per HTTP request.
-	server := mcp.NewServer(&mcp.Implementation{Name: "delegation-layer-gateway", Version: appversion.Current}, &mcp.ServerOptions{Logger: quiet, Instructions: "Select a device explicitly, discover approved workspaces and automatic OS temporary scopes, then browse with scope_id and relative_path. Base64 selectors preserve unusual Unix names for file reads. File access requires both task:dispatch and task:read. Inspect Native capabilities as dated advice; Native owns execution choices and defaults. Prepare using a stable request_id, selection and native_options with an explicit positive budget duration or unlimited; retain the returned operation ID before confirmation. For a follow-up, use prepare_continuation with the saved predecessor operation handle, explicit device_id and a stable new request_id; supply overrides.budget explicitly for each new turn; omitted selection, brief and other overrides inherit the saved Native task. Confirm the returned successor with dispatch_task. Reuse the same request or operation identity after uncertainty, never create replacement work. Historical project_alias tools remain available for old handles. Accepted results and confirmed execution closure are separate. Same device account is one trust boundary; a scope is not an OS sandbox.", SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"}})
+	server := mcp.NewServer(&mcp.Implementation{Name: "delegation-layer-gateway", Version: appversion.Current}, &mcp.ServerOptions{Logger: quiet, Instructions: serverInstructions, SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"}})
 	adapter := &Adapter{options: options, server: server, metadataURL: resource.Scheme + "://" + resource.Host + "/.well-known/oauth-protected-resource/mcp", limits: limits}
-	if err = errors.Join(adapter.registerTools(), adapter.registerFilesystemTools(), adapter.registerModelTools()); err != nil {
+	if err = errors.Join(adapter.registerTools(), adapter.registerFilesystemTools(), adapter.registerModelTools(), adapter.registerNativeReadTools(), adapter.registerInteractionTools()); err != nil {
 		return nil, err
+	}
+	catalog, err := json.Marshal(struct {
+		Tools        []*mcp.Tool `json:"tools"`
+		Instructions string      `json:"instructions"`
+	}{adapter.registeredTools, serverInstructions})
+	if err != nil {
+		return nil, fmt.Errorf("encode immutable MCP metadata: %w", err)
+	}
+	adapter.discoveryCharge = int64(len(catalog))
+	adapter.responseBudget = newResponseBudget(adapter.discoveryCharge)
+	if adapter.responseBudget.ordinaryLimit <= 0 {
+		return nil, config.ErrInvalid
 	}
 	// The composition guard owns exact public Host/Origin checks, including behind
 	// a loopback reverse proxy. See Handler's required security precondition.
@@ -102,18 +119,10 @@ func (a *Adapter) verifyToken(ctx context.Context, raw string, _ *http.Request) 
 func (a *Adapter) limitHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		info := auth.TokenInfoFromContext(request.Context())
-		if info == nil || !a.limits.Allow(info.UserID) {
-			if a.options.Recorder != nil {
-				principal := domain.PrincipalID("")
-				if info != nil && domain.Token(info.UserID) == nil {
-					principal = domain.PrincipalID(info.UserID)
-				}
-				a.options.Recorder.Record(observability.Event{Code: observability.ResourceDenied, Principal: principal})
-			}
-			writer.Header().Set("Retry-After", "1")
-			http.Error(writer, "resource_limit", http.StatusTooManyRequests)
+		if !a.admitHTTPRate(writer, info) {
 			return
 		}
+
 		framing := singleMessage(writer, request)
 		if framing != framingAdmitted {
 			if a.options.Recorder != nil {
@@ -124,8 +133,47 @@ func (a *Adapter) limitHTTP(next http.Handler) http.Handler {
 			}
 			return
 		}
+		scope, admitted := a.reserveHTTPResponse(writer, request)
+		if !admitted {
+			return
+		}
+
+		// Pinned SDK stateless Close joins handlers after response serialization and
+		// write; this defer therefore retains the charge even across HTTPcancel.
+		defer scope.close()
+		request = request.WithContext(context.WithValue(request.Context(), responseScopeKey{}, scope))
 		next.ServeHTTP(writer, request)
 	})
+}
+
+func (a *Adapter) admitHTTPRate(writer http.ResponseWriter, info *auth.TokenInfo) bool {
+	if info == nil || !a.limits.Allow(info.UserID) {
+		if a.options.Recorder != nil {
+			principal := domain.PrincipalID("")
+			if info != nil && domain.Token(info.UserID) == nil {
+				principal = domain.PrincipalID(info.UserID)
+			}
+			a.options.Recorder.Record(observability.Event{Code: observability.ResourceDenied, Principal: principal})
+		}
+		writer.Header().Set("Retry-After", "1")
+		http.Error(writer, "resource_limit", http.StatusTooManyRequests)
+		return false
+	}
+	return true
+}
+
+func (a *Adapter) reserveHTTPResponse(writer http.ResponseWriter, request *http.Request) (*responseScope, bool) {
+	rawBytes := maxRequestBodyBytes
+	if body, ok := request.Body.(replayBody); ok {
+		rawBytes = body.Size
+	}
+	scope, err := a.responseBudget.scope(6*int64(rawBytes) + responseFramingMargin + a.discoveryCharge)
+	if err != nil {
+		writer.Header().Set("Retry-After", "1")
+		http.Error(writer, "response_capacity_unavailable", http.StatusTooManyRequests)
+		return nil, false
+	}
+	return scope, true
 }
 
 type resourceMetadata struct {

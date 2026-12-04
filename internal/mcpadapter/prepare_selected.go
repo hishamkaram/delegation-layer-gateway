@@ -11,6 +11,7 @@ import (
 // NativeOptionsInput preserves omission. Supported combinations and defaults
 // come from Delegate, never an independent Gateway policy or cached catalog.
 type NativeOptionsInput struct {
+	Interactive          bool    `json:"interactive,omitempty"`
 	Provider             string  `json:"provider"`
 	Model                *string `json:"model,omitempty"`
 	Effort               *string `json:"effort,omitempty"`
@@ -22,7 +23,7 @@ type NativeOptionsInput struct {
 }
 
 func (i NativeOptionsInput) options() domain.NativeOptions {
-	return domain.NativeOptions{Version: 1, Provider: domain.ProviderID(i.Provider), Model: selection(i.Model), Effort: selection(i.Effort), Permission: i.Permission, Budget: i.Budget, ReviewTarget: i.ReviewTarget, NativeTimeout: i.NativeTimeout, OutputSilenceTimeout: i.OutputSilenceTimeout}
+	return domain.NativeOptions{Version: 2, Provider: domain.ProviderID(i.Provider), Model: selection(i.Model), Effort: selection(i.Effort), Permission: i.Permission, Budget: i.Budget, ReviewTarget: i.ReviewTarget, NativeTimeout: i.NativeTimeout, OutputSilenceTimeout: i.OutputSilenceTimeout, DefaultPolicy: "gateway-v2", Interactive: i.Interactive}
 }
 
 type selectedOperations interface {
@@ -48,8 +49,7 @@ func (i PrepareInput) validSelectedPreparation() bool {
 	if i.Selection == nil || i.NativeOptions == nil || domain.TaskID(i.RequestID).Validate() != nil || domain.CredentialToken(i.DeviceID) != nil || i.ProjectAlias != "" || i.Provider != "" || i.Permission != "" || i.BudgetSeconds != 0 || i.Model != nil || i.Effort != nil {
 		return false
 	}
-	request := protocol.SelectionRequest{Selection: *i.Selection}
-	return request.Validate() == nil
+	return validUserSelection(*i.Selection) && i.Selection.RelativePathBase64 == ""
 }
 
 func (i PrepareInput) retainedRequestID() string {

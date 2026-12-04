@@ -58,7 +58,7 @@ func (i PrepareContinuationInput) valid() bool {
 	if i.Brief != nil {
 		request.Brief = *i.Brief
 	}
-	return request.Validate() == nil && (i.Selection == nil || (protocol.SelectionRequest{Selection: *i.Selection}).Validate() == nil)
+	return request.Validate() == nil && (i.Selection == nil || validUserSelection(*i.Selection) && i.Selection.RelativePathBase64 == "")
 }
 
 func (i PrepareContinuationInput) retainedRequestID() string {

@@ -46,11 +46,16 @@ func (i ModelsInput) query() protocol.ModelQuery {
 }
 
 func (a *Adapter) models(ctx context.Context, actor domain.Actor, input ModelsInput) (modelsOutput, error) {
+	selected, err := a.selectUserPath(ctx, actor, input.DeviceID, input.Selection)
+	if err != nil {
+		return modelsOutput{}, err
+	}
+	input.Selection = selected
 	query := input.query()
 	if domain.CredentialToken(input.DeviceID) != nil || query.Validate() != nil {
 		return modelsOutput{}, domain.ErrInvalid
 	}
-	if err := input.responseAuthority(ctx, a, actor); err != nil {
+	if err = input.responseAuthority(ctx, a, actor); err != nil {
 		return modelsOutput{}, err
 	}
 	tools, ok := a.options.Workspaces.(modelTools)

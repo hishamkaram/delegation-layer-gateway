@@ -271,7 +271,7 @@ func (r *Runtime) openBackend(cfg config.Gateway, bundle tlsconfig.Bundle, autho
 	if err != nil {
 		return failed(err)
 	}
-	hub, err := devicehub.NewHub(r.lifetime, devicehub.Config{Routing: store, EnableWireV2: cfg.DeviceLogin != nil, GatewayID: r.gatewayID, BootEpoch: domain.BootEpoch(boot), CredentialDenied: r.recordCredentialDenied, ConnectionObserved: r.observeConnection}, store, r.now)
+	hub, err := devicehub.NewHub(r.lifetime, devicehub.Config{Routing: store, EnableWireV2: cfg.DeviceLogin != nil, EnableWireV3: cfg.DeviceLogin != nil, GatewayID: r.gatewayID, BootEpoch: domain.BootEpoch(boot), CredentialDenied: r.recordCredentialDenied, ConnectionObserved: r.observeConnection}, store, r.now)
 	if err != nil {
 		return failed(err)
 	}

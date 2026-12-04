@@ -14,6 +14,8 @@ import (
 )
 
 type Store interface {
+	CheckNativeTaskMetadata(context.Context, domain.Actor, domain.OwnedRootBinding, domain.TaskID, time.Time) error
+	CheckNativeTaskPage(context.Context, domain.Actor, domain.OwnedRootBinding, []domain.TaskID, time.Time) error
 	AcquireWorkspaceMetadata(context.Context, domain.Actor, domain.ScopeSet, routing.Request) error
 	CheckWorkspaceMetadata(context.Context, domain.Actor, domain.ScopeSet, domain.OwnedRootBinding, time.Time) error
 	AuthorizeOwnedDevice(context.Context, domain.OwnedDeviceRequest) (domain.OwnedDeviceAuthorization, error)
@@ -93,7 +95,7 @@ func (s *Service) snapshot(device domain.DeviceID) (gateway.LinkSnapshot, error)
 	if snapshot.Credential.Device != device || snapshot.Credential.Validate() != nil || snapshot.Connection.Validate() != nil || snapshot.ObservedAt.IsZero() {
 		return gateway.LinkSnapshot{}, domain.Reject(domain.EvidenceInvalid)
 	}
-	if snapshot.WireVersion != protocol.WireVersion2 {
+	if !protocol.WorkspaceWire(snapshot.WireVersion) {
 		return gateway.LinkSnapshot{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "incompatible_delegate"}}
 	}
 	if snapshot.CapabilitiesV2 == nil || snapshot.CapabilitiesV2.Validate() != nil {

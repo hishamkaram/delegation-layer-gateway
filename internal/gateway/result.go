@@ -40,7 +40,7 @@ func (s *Service) ReadResult(ctx context.Context, actor domain.Actor, id domain.
 	if reply.Error != nil {
 		return protocol.ResultRange{}, &RemoteError{Failure: *reply.Error}
 	}
-	if protocol.DecodeStrict(reply.Body, &result, protocol.MaxFrameBytes) != nil || result.ValidateFor(request) != nil {
+	if protocol.DecodeReplyBody(reply.Body, &result, protocol.WireVersion3, reply.Operation) != nil || result.ValidateFor(request) != nil {
 		return protocol.ResultRange{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	// Recheck owner/grants after the scan/transport wait, before releasing bytes.

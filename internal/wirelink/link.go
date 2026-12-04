@@ -112,8 +112,12 @@ func (r *reservation) Await(ctx context.Context) (protocol.Reply, error) {
 	if err != nil {
 		return protocol.Reply{}, publicError(err)
 	}
+	return decodeControlReply(frame)
+}
+
+func decodeControlReply(frame protocol.Frame) (protocol.Reply, error) {
 	var response protocol.ControlResponse
-	if frame.Type != protocol.Response || protocol.DecodeStrict(frame.Payload, &response, protocol.MaxFrameBytes) != nil || response.ValidateVersion(frame.Version) != nil {
+	if frame.Type != protocol.Response || protocol.DecodeStrictVersion(frame.Payload, &response, protocol.ResponsePayloadLimit(frame.Version), frame.Version) != nil || response.ValidateVersion(frame.Version) != nil {
 		return protocol.Reply{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	return response.Reply, nil

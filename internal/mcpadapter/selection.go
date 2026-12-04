@@ -17,12 +17,17 @@ func (a *Adapter) selectedCapabilities(ctx context.Context, actor domain.Actor, 
 	if input.ProjectAlias != "" || input.Selection == nil {
 		return Capabilities{}, domain.ErrInvalid
 	}
+	selected, err := a.selectUserPath(ctx, actor, input.DeviceID, *input.Selection)
+	if err != nil {
+		return Capabilities{}, err
+	}
+	input.Selection = &selected
 	request := protocol.SelectionRequest{Selection: *input.Selection}
 	if request.Validate() != nil {
 		return Capabilities{}, domain.ErrInvalid
 	}
 	device := domain.DeviceID(input.DeviceID)
-	authority, err := a.options.Registry.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.InventoryRead})
+	_, err = a.options.Registry.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.InventoryRead})
 	if err != nil {
 		return Capabilities{}, err
 	}
@@ -39,19 +44,27 @@ func (a *Adapter) selectedCapabilities(ctx context.Context, actor domain.Actor, 
 		return Capabilities{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	// Recheck current authority after the Native read, before returning names.
-	authority, err = a.options.Registry.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.InventoryRead})
+	authority, err := a.options.Registry.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.InventoryRead})
 	if err != nil {
 		return Capabilities{}, err
 	}
+	return publicSelectedCapabilities(input, actor, authority, observation), nil
+}
+
+func publicSelectedCapabilities(input CapabilitiesInput, actor domain.Actor, authority domain.OwnedDeviceAuthorization, observation gateway.MetadataObservation[protocol.SelectionObservation]) Capabilities {
+	observed := observation.Value
 	result := Capabilities{DeviceID: input.DeviceID, Selection: input.Selection, TaskReadAllowed: actor.Scopes.Has(domain.TaskRead) && authority.Policy.Scopes.Has(domain.TaskRead), TaskCancelAllowed: actor.Scopes.Has(domain.TaskCancel) && authority.Policy.Scopes.Has(domain.TaskCancel), Online: true, DelegateReady: true, ExecutionReadiness: "unknown", ObservedAt: &observed.ObservedAt, AdmissionOpen: observed.AdmissionOpen, Providers: []Provider{}}
 	result.metadataSource = &observation.Source
 	for _, provider := range observed.Providers {
 		result.Providers = append(result.Providers, Provider{Provider: provider.Provider, Models: []string{}, Efforts: []string{}, Authentication: provider.Authentication, Permissions: []string{}, SupportedModes: append([]string{}, provider.SupportedModes...), SupportedOptions: append([]string{}, provider.SupportedOptions...), RequiredOptions: append([]string{}, provider.RequiredOptions...), Continuation: provider.Continuation, DispatchAllowed: actor.Scopes.Has(domain.TaskDispatch) && authority.Policy.Scopes.Has(domain.TaskDispatch)})
 	}
-	return result, nil
+	return result
 }
 
 func (o Capabilities) responseAuthority(ctx context.Context, a *Adapter, actor domain.Actor) error {
+	if o.deviceOnly {
+		return a.checkDeviceCapabilities(ctx, actor, o)
+	}
 	if o.Selection == nil {
 		return nil // Legacy capability reports remain dated observations.
 	}

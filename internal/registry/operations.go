@@ -116,7 +116,7 @@ func checkOpenContext(ctx context.Context, tx *sql.Tx, c domain.Correlation) (do
 	if gateway != c.Gateway {
 		return "", domain.Reject(domain.Conflict)
 	}
-	if c.Route.Version == 1 {
+	if c.Route.OperationOwned() {
 		if err := admissionsOpen(ctx, tx); err != nil {
 			return "", err
 		}
@@ -163,7 +163,7 @@ func validatePreparation(actor domain.Actor, input domain.Preparation) error {
 	if err := input.Request.Validate(); err != nil {
 		return err
 	}
-	if input.Correlation.RequestVersion == 0 && (input.Correlation.Route.Version == 1) != (input.Request.Native.Version == 1) {
+	if input.Correlation.RequestVersion == 0 && input.Correlation.Route.OperationOwned() != (input.Request.Native.Version == 1) {
 		return domain.ErrInvalid
 	}
 	if input.Now.IsZero() || input.Correlation.Owner.Kind != domain.Owned || input.Correlation.Owner.Principal != actor.Principal {
@@ -192,7 +192,7 @@ func (s *Store) Prepare(ctx context.Context, actor domain.Actor, input domain.Pr
 		return domain.PreparedOperation{}, err
 	}
 	var options []byte
-	if input.Correlation.RequestVersion != domain.CompactRequestVersion {
+	if !domain.CompactVersion(input.Correlation.RequestVersion) {
 		options, err = encode(input.Request.Options())
 		if err != nil {
 			return domain.PreparedOperation{}, err
@@ -203,7 +203,7 @@ func (s *Store) Prepare(ctx context.Context, actor domain.Actor, input domain.Pr
 		if err != nil {
 			return domain.PreparedOperation{}, err
 		}
-		if input.Correlation.Route.Version == 1 {
+		if input.Correlation.Route.OperationOwned() {
 			c := input.Correlation
 			existing, found, lookupErr := lookupPreparation(ctx, tx, actor.Principal, c.Destination.Device, c.Route.RequestID, c.Route.InputDigest)
 			if lookupErr != nil || found {
@@ -248,7 +248,7 @@ func insertPreparation(ctx context.Context, tx *sql.Tx, input domain.Preparation
 		return domain.PreparedOperation{}, domain.Reject(domain.Conflict)
 	}
 	var optionsDigest []byte
-	if input.Correlation.RequestVersion != domain.CompactRequestVersion {
+	if !domain.CompactVersion(input.Correlation.RequestVersion) {
 		digest := domain.Hash(options)
 		optionsDigest = digest[:]
 	}
@@ -277,8 +277,12 @@ func (s *Store) GetForDispatch(ctx context.Context, actor domain.Actor, id domai
 			return domain.DispatchView{}, err
 		}
 		if op.view.Delivery != domain.Prepared {
+			confirmation := domain.AdmissionConfirmation{}
+			if op.view.Observation != nil {
+				confirmation = op.view.Observation.AdmissionConfirmation()
+			}
 			op.view.Observation = nil
-			return domain.DispatchView{Operation: op.view}, nil
+			return domain.DispatchView{Operation: op.view, AdmissionConfirmation: confirmation}, nil
 		}
 		if op.view.Cancellation != "" {
 			return domain.DispatchView{}, domain.Reject(domain.Conflict)
@@ -461,6 +465,9 @@ func (s *Store) ExpireUnsent(ctx context.Context, now time.Time) (domain.ExpiryS
 }
 
 func validateObservation(input domain.ValidatedObservation) error {
+	if input.Observation.Facts != nil && input.Observation.Facts.ValidateFor(string(input.Correlation.Task), input.Observation.SpecDigest.Hex()) != nil {
+		return domain.ErrInvalid
+	}
 	for _, err := range []error{input.Correlation.Validate(), input.Connection.Validate(), input.Credential.Validate(), input.Observation.Validate(input.Now)} {
 		if err != nil {
 			return err
@@ -530,6 +537,12 @@ func applyObservation(ctx context.Context, tx *sql.Tx, op storedOperation, obser
 func preserveImmutableObservation(previous *domain.DelegateObservation, next domain.DelegateObservation) domain.DelegateObservation {
 	if previous == nil {
 		return next
+	}
+	if next.Facts == nil && previous.Facts != nil {
+		next.Facts, next.FactsObservedAt = previous.Facts, previous.FactsObservedAt
+	}
+	if next.AdmissionConfirmedAt.IsZero() {
+		next.AdmissionConfirmedAt = previous.AdmissionConfirmedAt
 	}
 	if next.SpecDigest == (domain.Digest{}) && (next.Kind == domain.Unknown || next.Kind == domain.Refused) {
 		next.SpecDigest = previous.SpecDigest

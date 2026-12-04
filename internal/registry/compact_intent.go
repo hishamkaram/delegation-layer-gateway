@@ -16,11 +16,14 @@ func readOperationEvidence(op storedOperation, observation []byte) (storedOperat
 	if err != nil {
 		return op, err
 	}
+	if observed := op.view.Observation; observed != nil && observed.Facts != nil && observed.Facts.ValidateFor(string(op.view.Correlation.Task), observed.SpecDigest.Hex()) != nil {
+		return op, domain.Reject(domain.EvidenceInvalid)
+	}
 	return op, validateCompactOperation(op)
 }
 
 func validateCompactOperation(op storedOperation) error {
-	if op.view.Correlation.RequestVersion != domain.CompactRequestVersion {
+	if !domain.CompactVersion(op.view.Correlation.RequestVersion) {
 		return nil
 	}
 	if op.options != nil || op.optionsDigest != nil || op.view.EffectiveOwner != op.view.Correlation.Owner {
@@ -43,7 +46,7 @@ func validateCompactOperation(op storedOperation) error {
 // Validate each exemption from stored evidence, streaming one row at a time.
 // The caller still enforces the root roster, current credential and reopen proof.
 func validateCompactRecoveryMappings(ctx context.Context, tx *sql.Tx, destination domain.RecoveryDestination) (err error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id FROM operations WHERE device=? AND root_guard=? AND reserved=1 AND json_extract(correlation,'$.RequestVersion')=4 ORDER BY row_id", destination.Device, destination.Root)
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM operations WHERE device=? AND root_guard=? AND reserved=1 AND json_extract(correlation,'$.RequestVersion') IN (4,5) ORDER BY row_id", destination.Device, destination.Root)
 	if err != nil {
 		return err
 	}
@@ -57,7 +60,7 @@ func validateCompactRecoveryMappings(ctx context.Context, tx *sql.Tx, destinatio
 		if readErr != nil {
 			return readErr
 		}
-		if op.view.Correlation.RequestVersion != domain.CompactRequestVersion {
+		if !domain.CompactVersion(op.view.Correlation.RequestVersion) {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		if err = checkBoundImportOwner(ctx, tx, op.view.Correlation); err != nil {
@@ -71,7 +74,7 @@ func validateCompactRecoveryMappings(ctx context.Context, tx *sql.Tx, destinatio
 }
 
 func validateStoredIntent(op storedOperation) error {
-	if op.view.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(op.view.Correlation.RequestVersion) {
 		return validateCompactOperation(op)
 	}
 	_, err := storedExecutionOptions(op)
@@ -79,7 +82,7 @@ func validateStoredIntent(op storedOperation) error {
 }
 
 func correlationOrigin(c domain.Correlation) (domain.TaskOrigin, error) {
-	if c.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(c.RequestVersion) {
 		return domain.CompactOrigin(c)
 	}
 	origin := domain.OriginFromCorrelation(c)
@@ -92,7 +95,7 @@ func correlationOrigin(c domain.Correlation) (domain.TaskOrigin, error) {
 // A known spec may originate in a validated Native task observation. When a
 // canonical receipt is also retained, it must corroborate that same identity/spec.
 func checkCompactRecoveryReceipt(ctx context.Context, tx *sql.Tx, op storedOperation, spec domain.Digest) error {
-	if op.view.Correlation.RequestVersion != domain.CompactRequestVersion {
+	if !domain.CompactVersion(op.view.Correlation.RequestVersion) {
 		return nil
 	}
 	var data []byte
@@ -116,7 +119,7 @@ func checkCompactRecoveryReceipt(ctx context.Context, tx *sql.Tx, op storedOpera
 }
 
 func validateAdministrativeCompactOperation(ctx context.Context, tx *sql.Tx, row administrativeRow) error {
-	if row.view.Correlation == nil || row.view.Correlation.RequestVersion != domain.CompactRequestVersion {
+	if row.view.Correlation == nil || !domain.CompactVersion(row.view.Correlation.RequestVersion) {
 		return nil
 	}
 	_, err := readOperation(ctx, tx, row.view.Correlation.Operation)

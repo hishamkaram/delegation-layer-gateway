@@ -20,6 +20,7 @@ const (
 
 // replayBody retains the HTTP server's original body-close ownership.
 type replayBody struct {
+	Size int
 	io.Reader
 	io.Closer
 }
@@ -49,6 +50,6 @@ func singleMessage(writer http.ResponseWriter, request *http.Request) framingDec
 		http.Error(writer, "batch_requests_unsupported", http.StatusBadRequest)
 		return framingRejected
 	}
-	request.Body = replayBody{Reader: bytes.NewReader(data), Closer: request.Body}
+	request.Body = replayBody{Reader: bytes.NewReader(data), Closer: request.Body, Size: len(data)}
 	return framingAdmitted
 }

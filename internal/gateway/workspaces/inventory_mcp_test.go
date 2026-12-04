@@ -85,6 +85,15 @@ func assertSDKOfflineWorkspaceInventory(t *testing.T, result *mcp.CallToolResult
 
 func callWorkspaceInventorySDK(t *testing.T, f *fixture, service *workspaces.Service) *mcp.CallToolResult {
 	t.Helper()
+	return callWorkspaceSDK(t, f, service, "list_workspaces", mcpadapter.WorkspacesInput{DeviceID: string(f.device)})
+}
+
+func callWorkspaceSDK(t *testing.T, f *fixture, service *workspaces.Service, name string, arguments any, timeouts ...time.Duration) *mcp.CallToolResult {
+	t.Helper()
+	timeout := 30 * time.Second
+	if len(timeouts) == 1 {
+		timeout = timeouts[0]
+	}
 	mux := http.NewServeMux()
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
@@ -93,10 +102,10 @@ func callWorkspaceInventorySDK(t *testing.T, f *fixture, service *workspaces.Ser
 	adapter, err := mcpadapter.New(mcpadapter.Options{
 		Registry: f.store, Operations: operations, Presence: f.link, Workspaces: service,
 		Authenticator: workspaceMCPAuthenticator{verified: identity.VerifiedToken{Actor: f.actor, ExpiresAt: time.Now().Add(time.Hour)}},
-		ResourceURL:   server.URL + "/mcp", Issuer: "https://fixture.example/", Timeout: 30 * time.Second, Now: time.Now,
+		ResourceURL:   server.URL + "/mcp", Issuer: "https://fixture.example/", Timeout: timeout, Now: time.Now,
 	})
 	require(t, err)
-	guard, err := httpguard.New(httpguard.Options{PublicOrigin: server.URL, ConcurrentRequests: 16, Timeout: 35 * time.Second, MaxBodyBytes: 1 << 20})
+	guard, err := httpguard.New(httpguard.Options{PublicOrigin: server.URL, ConcurrentRequests: 16, Timeout: timeout + 5*time.Second, MaxBodyBytes: 1 << 20})
 	require(t, err)
 	mux.Handle("/mcp", guard.Wrap(adapter.Handler()))
 	clientHTTP := *server.Client()
@@ -111,9 +120,9 @@ func callWorkspaceInventorySDK(t *testing.T, f *fixture, service *workspaces.Ser
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &clientHTTP, DisableStandaloneSSE: true, MaxRetries: -1}, &mcp.ClientSessionOptions{ProtocolVersion: "2026-07-28"})
 	require(t, err)
 	t.Cleanup(func() { require(t, session.Close()) })
-	input, err := json.Marshal(mcpadapter.WorkspacesInput{DeviceID: string(f.device)})
+	input, err := json.Marshal(arguments)
 	require(t, err)
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_workspaces", Arguments: json.RawMessage(input)})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(input)})
 	require(t, err)
 	return result
 }

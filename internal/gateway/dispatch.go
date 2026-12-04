@@ -131,7 +131,9 @@ func (s *Service) Prepare(ctx context.Context, actor domain.Actor, destination d
 }
 
 type DispatchResult struct {
-	Operation domain.OperationView
+	Operation             domain.OperationView
+	NewSend               bool
+	AdmissionConfirmation domain.AdmissionConfirmation
 }
 
 func (s *Service) Dispatch(ctx context.Context, actor domain.Actor, operation domain.OperationID) (result DispatchResult, err error) {
@@ -146,7 +148,7 @@ func (s *Service) Dispatch(ctx context.Context, actor domain.Actor, operation do
 	operationKind := dispatchOperation(view.Operation.Correlation)
 	attempt.value.Control.Class = routing.ControlClass(operationKind)
 	if view.Operation.Delivery != domain.Prepared {
-		return DispatchResult{Operation: view.Operation}, nil
+		return DispatchResult{Operation: view.Operation, AdmissionConfirmation: view.AdmissionConfirmation}, nil
 	}
 	reservation, err := s.reserveDispatch(ctx, actor, view, operation)
 	if err != nil {
@@ -170,7 +172,8 @@ func (s *Service) Dispatch(ctx context.Context, actor domain.Actor, operation do
 		return DispatchResult{}, err
 	}
 	if decision.Kind == domain.ObserveExisting {
-		return DispatchResult{Operation: decision.Operation}, nil
+		current, readErr := s.store.GetForDispatch(ctx, actor, operation, s.now())
+		return DispatchResult{Operation: current.Operation, AdmissionConfirmation: current.AdmissionConfirmation}, readErr
 	}
 	if decision.Kind != domain.SendOnce {
 		return DispatchResult{}, domain.Reject(domain.EvidenceInvalid)
@@ -199,8 +202,12 @@ func (s *Service) Dispatch(ctx context.Context, actor domain.Actor, operation do
 	if err != nil {
 		return DispatchResult{Operation: decision.Operation}, err
 	}
+	confirmation := domain.AdmissionConfirmation{}
+	if observed.Observation != nil {
+		confirmation = observed.Observation.AdmissionConfirmation()
+	}
 	observed.Observation = nil // Dispatch permission never grants cached result/status access.
-	return DispatchResult{Operation: observed}, nil
+	return DispatchResult{Operation: observed, NewSend: true, AdmissionConfirmation: confirmation}, nil
 }
 
 func (s *Service) reserveDispatch(ctx context.Context, actor domain.Actor, view domain.DispatchView, operation domain.OperationID) (Reservation, error) {
@@ -208,7 +215,7 @@ func (s *Service) reserveDispatch(ctx context.Context, actor domain.Actor, view 
 	if err != nil {
 		return nil, err
 	}
-	if view.Operation.Correlation.Route.Version == 1 {
+	if view.Operation.Correlation.Route.OperationOwned() {
 		if err = validateSelectedSnapshot(snapshot, view.Operation.Correlation); err != nil {
 			return nil, err
 		}
@@ -227,7 +234,7 @@ func (s *Service) reserveDispatch(ctx context.Context, actor domain.Actor, view 
 	}
 	// Historical unsent v4 drafts remain replayable, but must pass the current
 	// control budget before their first possible-send transition or reservation.
-	if view.Operation.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(view.Operation.Correlation.RequestVersion) {
 		if err = preflight(command, string(operation)); err != nil {
 			return nil, err
 		}
@@ -301,11 +308,15 @@ func (s *Service) dispatchCommand(ctx context.Context, actor domain.Actor, c dom
 }
 
 func preflight(command protocol.Command, operation string) error {
-	if err := preflightFrame(command, maximumControlFrame(operation, protocol.Version), protocol.MaxAdmissionFrameBytes); err != nil {
-		return err
-	}
 	task, err := preflightTask(command)
 	if err != nil {
+		return err
+	}
+	version := protocol.Version
+	if task.Route.Version == 2 {
+		version = protocol.WireVersion3
+	}
+	if err = preflightFrame(command, maximumControlFrame(operation, version), protocol.MaxAdmissionFrameBytes); err != nil {
 		return err
 	}
 	// This synthetic projection is used only for encoded-size bounds. No receipt
@@ -366,7 +377,11 @@ func preflightProtectedControl(task protocol.TaskBinding, project, operation str
 		return err
 	}
 	command := protocol.Command{Operation: control, Project: project, Body: body}
-	for _, version := range []int{protocol.Version, protocol.WireVersion2} {
+	versions := []int{protocol.Version, protocol.WireVersion2}
+	if task.Route.Version == 2 {
+		versions = []int{protocol.WireVersion3}
+	}
+	for _, version := range versions {
 		frame := maximumControlFrame(operation, version)
 		if err = preflightFrame(command, frame, protocol.MaxProtectedFrameBytes); err != nil {
 			return err

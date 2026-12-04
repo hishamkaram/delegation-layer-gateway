@@ -94,7 +94,7 @@ func TestSelectedPreparationPreservesNativeOmissionsAndExplicitUnadvertisedOptio
 	input := selectedPreparationInput()
 	for _, explicit := range []bool{false, true} {
 		if explicit {
-			input.NativeOptions = &NativeOptionsInput{Provider: "future-native-provider", Model: pointer("not-in-cached-catalog"), Effort: pointer("future-effort"), Permission: "future-native-mode", Budget: "4h", ReviewTarget: "base:main", NativeTimeout: "3h", OutputSilenceTimeout: "2h"}
+			input.NativeOptions = &NativeOptionsInput{Interactive: true, Provider: "future-native-provider", Model: pointer("not-in-cached-catalog"), Effort: pointer("future-effort"), Permission: "future-native-mode", Budget: "4h", ReviewTarget: "base:main", NativeTimeout: "3h", OutputSilenceTimeout: "2h"}
 		}
 		result := decodeResult[Prepared](t, f.call(t, f.session(t, "dispatch"), "prepare_dispatch", args(t, input)))
 		if result.Error != nil || result.Data == nil || result.Data.OperationID != "prepared-operation" {

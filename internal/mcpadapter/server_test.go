@@ -143,9 +143,11 @@ func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing
 		"collect_result":       {true, false, true, []string{"task:read"}},
 		"read_result_chunk":    {true, false, true, []string{"task:read"}},
 		"cancel_task":          {false, true, true, []string{"task:cancel"}},
+		"reply_to_task":        {false, false, true, []string{"task:dispatch"}},
+		"steer_task":           {false, false, true, []string{"task:dispatch"}},
 	}
 	if len(listed.Tools) != len(want) {
-		t.Fatalf("got %d registered tools, want13", len(listed.Tools))
+		t.Fatalf("got %d registered tools, want %d", len(listed.Tools), len(want))
 	}
 	for _, tool := range listed.Tools {
 		wire := sdkValue[toolWire](t, tool)

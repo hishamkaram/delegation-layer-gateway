@@ -17,7 +17,7 @@ func (p *OwnedRootPort) AcquireRouting(ctx context.Context, input routing.Reques
 	if err != nil {
 		return err
 	}
-	if input.ProtocolVersion() != protocol.WireVersion2 || input.Credential != p.binding.Credential || routingGeneration(input.Call.Generation) != p.binding.Connection || command.Project != "" || command.Root != string(p.binding.Route.Root) {
+	if !protocol.WorkspaceWire(input.ProtocolVersion()) || input.Credential != p.binding.Credential || routingGeneration(input.Call.Generation) != p.binding.Connection || command.Project != "" || command.Root != string(p.binding.Route.Root) {
 		return domain.Reject(domain.Forbidden)
 	}
 	_, err = transaction(ctx, p.store, func(tx *sql.Tx) (struct{}, error) {
@@ -40,7 +40,7 @@ func (p *OwnedRootPort) checkCommand(ctx context.Context, tx *sql.Tx, command pr
 		return p.checkRootInventory(ctx, tx, command.Body)
 	case protocol.OriginReopen:
 		return p.checkRootReopen(ctx, tx, command.Body)
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.ResolveProject:
 		return domain.Reject(domain.Forbidden)
 	default:
 		return domain.Reject(domain.Forbidden)

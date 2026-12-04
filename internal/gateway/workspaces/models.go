@@ -26,7 +26,7 @@ func (s *Service) ObserveModels(ctx context.Context, actor domain.Actor, device 
 	}
 	var result protocol.ModelPage
 	source, err := s.exchangeOwnedMetadata(ctx, actor, device, protocol.ProviderModels, body, func(reply protocol.Reply, _ domain.RootGuard) error {
-		if protocol.DecodeStrict(reply.Body, &result, protocol.MaxFrameBytes) != nil || result.ValidateFor(request) != nil {
+		if protocol.DecodeReplyBody(reply.Body, &result, protocol.WireVersion3, reply.Operation) != nil || result.ValidateFor(request) != nil {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		return nil

@@ -26,8 +26,13 @@ func (a *Adapter) devices(ctx context.Context, actor domain.Actor, input PageInp
 	return result, nil
 }
 
-func (a *Adapter) device(ctx context.Context, actor domain.Actor, device domain.Device) (Device, error) {
-	result := Device{DeviceID: string(device.ID), Name: device.Name, ExecutionReadiness: "not_ready"}
+func (a *Adapter) device(ctx context.Context, actor domain.Actor, device domain.Device) (result Device, err error) {
+	defer func() {
+		if err == nil {
+			result.ReadinessReasonCode, result.ReadinessExplanation = readinessExplanation(result.Online, result.DelegateReady, result.ExecutionReadiness, nil)
+		}
+	}()
+	result = Device{DeviceID: string(device.ID), Name: device.Name, ExecutionReadiness: "not_ready"}
 	snapshot, online, err := a.snapshot(device.ID)
 	if err != nil || !online {
 		return result, err
@@ -36,7 +41,7 @@ func (a *Adapter) device(ctx context.Context, actor domain.Actor, device domain.
 	if !snapshot.ObservedAt.IsZero() {
 		result.ObservedAt = &snapshot.ObservedAt
 	}
-	if snapshot.WireVersion == protocol.WireVersion2 {
+	if protocol.WorkspaceWire(snapshot.WireVersion) {
 		if _, err = a.options.Registry.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device.ID, Scope: domain.InventoryRead}); err != nil {
 			return Device{}, err
 		}
@@ -88,16 +93,24 @@ func (a *Adapter) projects(ctx context.Context, actor domain.Actor, input Projec
 	return result, nil
 }
 
-func (a *Adapter) capabilities(ctx context.Context, actor domain.Actor, input CapabilitiesInput) (Capabilities, error) {
+func (a *Adapter) capabilities(ctx context.Context, actor domain.Actor, input CapabilitiesInput) (result Capabilities, err error) {
+	defer func() {
+		if err == nil {
+			result.explainReadiness()
+		}
+	}()
 	if input.Selection != nil {
 		return a.selectedCapabilities(ctx, actor, input)
+	}
+	if input.ProjectAlias == "" {
+		return a.deviceCapabilities(ctx, actor, input.DeviceID)
 	}
 	destination := domain.Destination{Device: domain.DeviceID(input.DeviceID), Project: domain.ProjectAlias(input.ProjectAlias)}
 	authorization, err := a.options.Registry.Authorize(ctx, domain.AuthorizationRequest{Actor: actor, Destination: destination, Scope: domain.InventoryRead})
 	if err != nil {
 		return Capabilities{}, err
 	}
-	result := Capabilities{DeviceID: input.DeviceID, ProjectAlias: input.ProjectAlias, ExecutionReadiness: "not_ready", Providers: []Provider{}}
+	result = Capabilities{DeviceID: input.DeviceID, ProjectAlias: input.ProjectAlias, ExecutionReadiness: "not_ready", Providers: []Provider{}}
 	// Authorization is a request-time Registry projection, independent of
 	// transport/provider readiness. Every subsequent control rechecks it.
 	result.TaskReadAllowed = actor.Scopes.Has(domain.TaskRead) && authorization.Grant.Scopes.Has(domain.TaskRead)
@@ -110,7 +123,7 @@ func (a *Adapter) capabilities(ctx context.Context, actor domain.Actor, input Ca
 	if !snapshot.ObservedAt.IsZero() {
 		result.ObservedAt = &snapshot.ObservedAt
 	}
-	if snapshot.WireVersion == protocol.WireVersion2 && a.options.Workspaces != nil {
+	if protocol.WorkspaceWire(snapshot.WireVersion) && a.options.Workspaces != nil {
 		return a.targetedCapabilities(ctx, actor, destination)
 	}
 	capability, found := findProject(snapshot, destination.Project)
@@ -139,7 +152,7 @@ func (a *Adapter) snapshot(device domain.DeviceID) (gateway.LinkSnapshot, bool, 
 	if snapshot.Credential.Device != device || snapshot.Credential.Validate() != nil || snapshot.Connection.Validate() != nil {
 		return snapshot, false, domain.Reject(domain.EvidenceInvalid)
 	}
-	if snapshot.WireVersion == protocol.WireVersion2 {
+	if protocol.WorkspaceWire(snapshot.WireVersion) {
 		if snapshot.CapabilitiesV2 == nil || snapshot.CapabilitiesV2.Validate() != nil || snapshot.ObservedAt.IsZero() {
 			return snapshot, false, domain.Reject(domain.EvidenceInvalid)
 		}
@@ -229,16 +242,21 @@ func (a *Adapter) deviceCapability(ctx context.Context, actor domain.Actor, devi
 	return capability.Ready, readiness, err
 }
 
-func (a *Adapter) projectSummary(ctx context.Context, actor domain.Actor, project domain.ProjectRegistration, snapshot gateway.LinkSnapshot, online bool) (Project, error) {
-	entry := Project{Alias: string(project.Destination.Project), Online: online, ExecutionReadiness: "not_ready"}
+func (a *Adapter) projectSummary(ctx context.Context, actor domain.Actor, project domain.ProjectRegistration, snapshot gateway.LinkSnapshot, online bool) (entry Project, err error) {
+	defer func() {
+		if err == nil {
+			entry.ReadinessReasonCode, entry.ReadinessExplanation = readinessExplanation(entry.Online, entry.DelegateReady, entry.ExecutionReadiness, nil)
+		}
+	}()
+	entry = Project{Alias: string(project.Destination.Project), Online: online, ExecutionReadiness: "not_ready"}
 	if !online {
 		return entry, nil
 	}
 	if !snapshot.ObservedAt.IsZero() {
 		entry.ObservedAt = &snapshot.ObservedAt
 	}
-	if snapshot.WireVersion == protocol.WireVersion2 {
-		if _, err := a.options.Registry.Authorize(ctx, domain.AuthorizationRequest{Actor: actor, Destination: project.Destination, Scope: domain.InventoryRead}); err != nil {
+	if protocol.WorkspaceWire(snapshot.WireVersion) {
+		if _, err = a.options.Registry.Authorize(ctx, domain.AuthorizationRequest{Actor: actor, Destination: project.Destination, Scope: domain.InventoryRead}); err != nil {
 			return Project{}, err
 		}
 		entry.DelegateReady = snapshot.CapabilitiesV2.Root != nil

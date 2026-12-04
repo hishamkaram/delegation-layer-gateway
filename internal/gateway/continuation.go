@@ -30,6 +30,13 @@ type continuationStore interface {
 func (s *Service) PrepareContinuation(ctx context.Context, actor domain.Actor, input ContinuationPreparation) (prepared domain.PreparedOperation, err error) {
 	attempt := s.startObservation(actor, routing.PrepareClass)
 	defer func() { attempt.finish(err) }()
+	if input.Selection != nil {
+		selected, selectionErr := s.capturePreparationSelection(ctx, actor, input.Device, input.RequestID, *input.Selection)
+		if selectionErr != nil {
+			return prepared, selectionErr
+		}
+		input.Selection = &selected
+	}
 	request, selector, err := input.request()
 	if actor.Validate() != nil || err != nil {
 		return prepared, domain.ErrInvalid
@@ -38,12 +45,15 @@ func (s *Service) PrepareContinuation(ctx context.Context, actor domain.Actor, i
 	if request.BriefPresent {
 		brief = domain.Hash([]byte(request.Brief))
 	}
-	fingerprint, err := domain.ContinuationInputDigestV1(input.Device, input.Predecessor, selector, request.SelectionExplicit, input.Overrides, request.BriefPresent, brief)
+	fingerprint, err := domain.ContinuationInputDigestV2(input.Device, input.Predecessor, selector, request.SelectionExplicit, input.Overrides, request.BriefPresent, brief)
 	if err != nil {
 		return prepared, err
 	}
 	// A replay wins before parent lookup, current filesystem state or entropy.
 	previous, found, err := s.store.LookupPreparation(ctx, actor, input.Device, input.RequestID, fingerprint)
+	if err != nil {
+		previous, found, err = s.lookupLegacyContinuation(ctx, actor, input, selector, request, brief, err)
+	}
 	attempt.authorize(err)
 	if err != nil || found {
 		if err == nil {
@@ -51,27 +61,11 @@ func (s *Service) PrepareContinuation(ctx context.Context, actor domain.Actor, i
 		}
 		return previous, err
 	}
-	if input.Overrides.Budget == "" {
-		return prepared, domain.ErrInvalid
-	}
-	parent, err := s.continuationPredecessor(ctx, actor, input.Predecessor)
+	plan, err := s.freshContinuationPlan(ctx, actor, input, request, selector, fingerprint, brief)
 	if err != nil {
 		return prepared, err
 	}
-	if parent.Correlation.Destination.Device != input.Device {
-		return prepared, domain.Reject(domain.NotFound)
-	}
-	observed, err := s.continuationSelection(ctx, actor, input, selector, parent.Correlation)
-	if err != nil {
-		return prepared, err
-	}
-	if err = requireExecutionBudgetFeature(input.Overrides.Budget, observed.Features); err != nil {
-		return prepared, err
-	}
-	plan, err := s.newContinuation(actor, input, request, parent, observed, fingerprint, brief)
-	if err != nil {
-		return prepared, err
-	}
+
 	prepared, err = s.store.Prepare(ctx, actor, plan)
 	if err == nil {
 		attempt.bind(prepared.Correlation)
@@ -82,10 +76,53 @@ func (s *Service) PrepareContinuation(ctx context.Context, actor domain.Actor, i
 	return prepared, err
 }
 
+// Fresh-only parent and Native reads stay after durable replay comparison.
+func (s *Service) freshContinuationPlan(ctx context.Context, actor domain.Actor, input ContinuationPreparation, request domain.FrozenRequest, selector domain.RequestSelector, fingerprint, brief domain.Digest) (domain.Preparation, error) {
+	if input.Overrides.Budget == "" {
+		return domain.Preparation{}, domain.ErrInvalid
+	}
+	parent, err := s.continuationPredecessor(ctx, actor, input.Predecessor)
+	if err != nil {
+		return domain.Preparation{}, err
+	}
+	if parent.Correlation.Destination.Device != input.Device {
+		return domain.Preparation{}, domain.Reject(domain.NotFound)
+	}
+	observed, err := s.continuationSelection(ctx, actor, input, selector, parent.Correlation)
+	if err != nil {
+		return domain.Preparation{}, err
+	}
+	if err = requireExecutionBudgetFeature(input.Overrides.Budget, observed.Features); err != nil {
+		return domain.Preparation{}, err
+	}
+	return s.observedContinuationPlan(actor, input, request, selector, parent, observed, fingerprint, brief)
+}
+
+func (s *Service) observedContinuationPlan(actor domain.Actor, input ContinuationPreparation, request domain.FrozenRequest, selector domain.RequestSelector, parent domain.RecoveryView, observed protocol.SelectionObservation, fingerprint, brief domain.Digest) (domain.Preparation, error) {
+	var err error
+	parity := parent.Correlation.RequestVersion == domain.NativeParityRequestVersion || observed.Selection.Device()
+	if !parity {
+		fingerprint, err = domain.ContinuationInputDigestV1(input.Device, input.Predecessor, selector, request.SelectionExplicit, input.Overrides, request.BriefPresent, brief)
+		if err != nil {
+			return domain.Preparation{}, err
+		}
+	}
+	return s.newContinuation(actor, input, request, parent, observed, fingerprint, brief, parity)
+}
+
 func (s *Service) continuationSelection(ctx context.Context, actor domain.Actor, input ContinuationPreparation, selector domain.RequestSelector, prior domain.Correlation) (protocol.SelectionObservation, error) {
-	selection := protocol.FileSelection{ScopeID: prior.Route.ScopeID, RelativePath: prior.Route.RelativePath}
+	selection := protocol.FileSelectionFromDomain(prior.Route.Selector())
 	if input.Selection != nil {
-		selection = protocol.FileSelection{ScopeID: selector.ScopeID, RelativePath: selector.RelativePath}
+		selection = protocol.FileSelectionFromDomain(selector)
+	} else if selection.Device() {
+		snapshot, snapshotErr := s.link.Snapshot(input.Device)
+		if snapshotErr != nil {
+			return protocol.SelectionObservation{}, snapshotErr
+		}
+		if snapshot.CapabilitiesV2 == nil || snapshot.CapabilitiesV2.Access == nil || snapshot.CapabilitiesV2.Access.Validate() != nil {
+			return protocol.SelectionObservation{}, &RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required"}}
+		}
+		selection.AccessRevision = snapshot.CapabilitiesV2.Access.Revision
 	}
 	inspector, ok := s.targeted.(SelectionInspector)
 	if !ok {
@@ -119,13 +156,13 @@ func (i ContinuationPreparation) request() (domain.FrozenRequest, domain.Request
 	}
 	if i.Selection != nil {
 		selection := *i.Selection
-		if selection.RelativePath == "" && selection.RelativePathBase64 == "" {
+		if !selection.Device() && selection.RelativePath == "" && selection.RelativePathBase64 == "" {
 			selection.RelativePath = "."
 		}
 		if (protocol.SelectionRequest{Selection: selection}).Validate() != nil {
 			return request, selector, domain.ErrInvalid
 		}
-		selector = domain.RequestSelector{ScopeID: selection.ScopeID, RelativePath: selection.RelativePath}
+		selector = selection.DomainSelector()
 	}
 	return request, selector, nil
 }
@@ -138,7 +175,7 @@ func (s *Service) continuationPredecessor(ctx context.Context, actor domain.Acto
 	return store.GetForContinuation(ctx, actor, id)
 }
 
-func (s *Service) newContinuation(actor domain.Actor, input ContinuationPreparation, request domain.FrozenRequest, parent domain.RecoveryView, observed protocol.SelectionObservation, fingerprint, brief domain.Digest) (domain.Preparation, error) {
+func (s *Service) newContinuation(actor domain.Actor, input ContinuationPreparation, request domain.FrozenRequest, parent domain.RecoveryView, observed protocol.SelectionObservation, fingerprint, brief domain.Digest, parity ...bool) (domain.Preparation, error) {
 	var entropy [32]byte
 	if _, err := io.ReadFull(s.random, entropy[:]); err != nil {
 		return domain.Preparation{}, errors.New("operation entropy unavailable")
@@ -150,6 +187,13 @@ func (s *Service) newContinuation(actor domain.Actor, input ContinuationPreparat
 		Operation: operation, Task: domain.TaskID(hex.EncodeToString(entropy[16:])), Gateway: s.gateway, AdmissionGeneration: domain.AdmissionGeneration(observed.AdmissionGeneration), Owner: domain.OperationOwner{Kind: domain.Owned, Principal: actor.Principal}, Destination: domain.Destination{Device: input.Device, Project: domain.ProjectAlias(operation)}, Context: prior.Context,
 		Route:       domain.OperationRoute{Version: 1, InputFormat: domain.ContinuationInputV1, RequestID: input.RequestID, InputDigest: fingerprint, ScopeID: observed.Selection.ScopeID, RelativePath: observed.Selection.RelativePath, WorkspaceGuard: observed.WorkspaceGuard},
 		Predecessor: domain.ContinuationPredecessor{Operation: prior.Operation, Task: prior.Task, SpecDigest: parent.SpecDigest, RequestDigest: prior.RequestDigest},
+	}
+	if len(parity) > 1 {
+		return domain.Preparation{}, domain.ErrInvalid
+	}
+	if len(parity) == 1 && parity[0] {
+		c.RequestVersion = domain.NativeParityRequestVersion
+		c.Route = parityOperationRoute(observed.Selection, input.RequestID, fingerprint, domain.ContinuationInputV2, observed)
 	}
 	digest, err := domain.RequestDigest(c, request)
 	if err != nil {

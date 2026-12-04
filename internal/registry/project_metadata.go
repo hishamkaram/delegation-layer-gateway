@@ -16,7 +16,7 @@ func (s *Store) AcquireProjectMetadata(ctx context.Context, actor domain.Actor, 
 	if err != nil {
 		return err
 	}
-	if id.Validate() != nil || input.ProtocolVersion() != protocol.WireVersion2 || (scope != domain.InventoryRead && scope != domain.TaskDispatch) {
+	if id.Validate() != nil || !protocol.WorkspaceWire(input.ProtocolVersion()) || (scope != domain.InventoryRead && scope != domain.TaskDispatch) {
 		return domain.ErrInvalid
 	}
 	_, err = transaction(ctx, s, func(tx *sql.Tx) (struct{}, error) {
@@ -45,7 +45,7 @@ func validateProjectMetadata(ctx context.Context, tx *sql.Tx, resolution domain.
 		return validateResolveMetadata(ctx, tx, resolution, scope, command)
 	case protocol.ContextInspect:
 		return validateInspectMetadata(ctx, tx, resolution, command)
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
 		return domain.Reject(domain.Forbidden)
 	default:
 		return domain.Reject(domain.Forbidden)

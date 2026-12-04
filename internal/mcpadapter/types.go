@@ -19,6 +19,8 @@ import (
 type Recorder interface{ Record(observability.Event) }
 
 type Registry interface {
+	CheckOperationAuthority(context.Context, domain.Actor, domain.Correlation, domain.Scope) error
+	CheckOperationAccess(context.Context, domain.Actor, domain.OperationID, domain.Scope) error
 	CheckProjectReadiness(context.Context, domain.ProjectReadinessRequest) (bool, error)
 	Authorize(context.Context, domain.AuthorizationRequest) (domain.Authorization, error)
 	AuthorizeOwnedDevice(context.Context, domain.OwnedDeviceRequest) (domain.OwnedDeviceAuthorization, error)
@@ -101,12 +103,18 @@ type Envelope[T any] struct {
 	Error *ToolError `json:"error,omitempty"`
 }
 type ToolError struct {
-	Code         string `json:"code"`
-	Stage        string `json:"stage,omitempty"`
-	Retryable    bool   `json:"retryable"`
-	OperationID  string `json:"operation_id,omitempty"`
-	RequestID    string `json:"request_id,omitempty"`
-	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
+	Explanation     string     `json:"explanation,omitempty"`
+	MessageID       string     `json:"message_id,omitempty"`
+	Component       string     `json:"component,omitempty"`
+	Code            string     `json:"code"`
+	Stage           string     `json:"stage,omitempty"`
+	Retryable       bool       `json:"retryable"`
+	OperationID     string     `json:"operation_id,omitempty"`
+	RequestID       string     `json:"request_id,omitempty"`
+	RetryAfterMS    int        `json:"retry_after_ms,omitempty"`
+	ReasonCode      string     `json:"reason_code,omitempty"`
+	NextAction      string     `json:"next_action,omitempty"`
+	LastObservation *Operation `json:"last_observation,omitempty"`
 }
 
 type (
@@ -140,29 +148,40 @@ type ResolvedProject struct {
 	Context      protocol.ContextBinding   `json:"context"`
 }
 type Device struct {
-	DeviceID           string     `json:"device_id"`
-	Name               string     `json:"name"`
-	Online             bool       `json:"online"`
-	DelegateReady      bool       `json:"delegate_ready"`
-	ExecutionReadiness string     `json:"execution_readiness"`
-	ObservedAt         *time.Time `json:"observed_at,omitempty"`
+	ReadinessReasonCode  string     `json:"execution_readiness_reason_code"`
+	ReadinessExplanation string     `json:"execution_readiness_explanation"`
+	DeviceID             string     `json:"device_id"`
+	Name                 string     `json:"name"`
+	Online               bool       `json:"online"`
+	DelegateReady        bool       `json:"delegate_ready"`
+	ExecutionReadiness   string     `json:"execution_readiness"`
+	ObservedAt           *time.Time `json:"observed_at,omitempty"`
 }
 type DevicePage struct {
 	Devices    []Device `json:"devices"`
 	NextCursor string   `json:"next_cursor,omitempty"`
 }
 type Project struct {
-	Alias              string     `json:"alias"`
-	Online             bool       `json:"online"`
-	DelegateReady      bool       `json:"delegate_ready"`
-	ExecutionReadiness string     `json:"execution_readiness"`
-	ObservedAt         *time.Time `json:"observed_at,omitempty"`
+	ReadinessReasonCode  string     `json:"execution_readiness_reason_code"`
+	ReadinessExplanation string     `json:"execution_readiness_explanation"`
+	Alias                string     `json:"alias"`
+	Online               bool       `json:"online"`
+	DelegateReady        bool       `json:"delegate_ready"`
+	ExecutionReadiness   string     `json:"execution_readiness"`
+	ObservedAt           *time.Time `json:"observed_at,omitempty"`
 }
 type ProjectPage struct {
 	Projects   []Project `json:"projects"`
 	NextCursor string    `json:"next_cursor,omitempty"`
 }
 type Capabilities struct {
+	ReadinessReasonCode   string `json:"execution_readiness_reason_code"`
+	ReadinessExplanation  string `json:"execution_readiness_explanation"`
+	deviceOnly            bool
+	deviceSource          *domain.OwnedRootBinding
+	Access                *domain.AccessPolicy `json:"access,omitempty"`
+	NativeFeatures        []string             `json:"native_features,omitempty"`
+	NextAction            string               `json:"next_action,omitempty"`
 	metadataSource        *gateway.MetadataSource
 	Selection             *protocol.FileSelection    `json:"selection,omitempty"`
 	AdmissionOpen         bool                       `json:"admission_open"`
@@ -198,23 +217,40 @@ type Prepared struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 type Observation struct {
-	Kind           string                     `json:"kind"`
-	ObservedAt     time.Time                  `json:"observed_at"`
-	Result         *protocol.Descriptor       `json:"result,omitempty"`
-	Closure        *protocol.ExecutionClosure `json:"execution_closure,omitempty"`
-	ClosurePending string                     `json:"execution_closure_pending,omitempty"`
+	Kind            string                     `json:"kind"`
+	ObservedAt      time.Time                  `json:"observed_at"`
+	Result          *protocol.Descriptor       `json:"result,omitempty"`
+	Closure         *protocol.ExecutionClosure `json:"execution_closure,omitempty"`
+	ClosurePending  string                     `json:"execution_closure_pending,omitempty"`
+	Resolution      string                     `json:"resolution,omitempty"`
+	Admission       string                     `json:"admission,omitempty"`
+	Liveness        string                     `json:"liveness,omitempty"`
+	Publication     string                     `json:"publication,omitempty"`
+	Verdict         string                     `json:"verdict,omitempty"`
+	Facts           *domain.NativeTaskFacts    `json:"facts,omitempty"`
+	Stale           bool                       `json:"stale"`
+	FactsObservedAt *time.Time                 `json:"facts_observed_at,omitempty"`
+	AgeSeconds      *int64                     `json:"age_seconds,omitempty"`
 }
 type Operation struct {
-	OperationID    string       `json:"operation_id"`
-	TaskID         string       `json:"task_id"`
-	DeviceID       string       `json:"device_id"`
-	ProjectAlias   string       `json:"project_alias"`
-	Delivery       string       `json:"delivery"`
-	CreatedAt      time.Time    `json:"created_at"`
-	ExpiresAt      time.Time    `json:"expires_at"`
-	Reserved       bool         `json:"reserved"`
-	CancellationID string       `json:"cancellation_id,omitempty"`
-	Observation    *Observation `json:"observation,omitempty"`
+	invalidEvidence       bool
+	correlation           *domain.Correlation
+	responseScope         domain.Scope
+	OperationID           string                       `json:"operation_id"`
+	TaskID                string                       `json:"task_id"`
+	DeviceID              string                       `json:"device_id"`
+	ProjectAlias          string                       `json:"project_alias"`
+	Delivery              string                       `json:"delivery"`
+	CreatedAt             time.Time                    `json:"created_at"`
+	ExpiresAt             time.Time                    `json:"expires_at"`
+	Reserved              bool                         `json:"reserved"`
+	CancellationID        string                       `json:"cancellation_id,omitempty"`
+	Observation           *Observation                 `json:"observation,omitempty"`
+	State                 string                       `json:"state"`
+	Explanation           string                       `json:"explanation"`
+	NextAction            string                       `json:"next_action"`
+	NewSend               bool                         `json:"new_send"`
+	AdmissionConfirmation domain.AdmissionConfirmation `json:"admission_confirmation"`
 }
 type OperationPage struct {
 	Operations []Operation `json:"operations"`

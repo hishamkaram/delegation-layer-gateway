@@ -34,6 +34,38 @@ func (s *Store) LookupPreparation(ctx context.Context, actor domain.Actor, devic
 }
 
 func lookupPreparation(ctx context.Context, tx *sql.Tx, owner domain.PrincipalID, device domain.DeviceID, request domain.RequestID, input domain.Digest) (domain.PreparedOperation, bool, error) {
+	prior, found, err := lookupPreparationCandidate(ctx, tx, owner, device, request)
+	if err != nil || !found {
+		return prior, found, err
+	}
+	if prior.Correlation.Route.InputDigest != input {
+		return domain.PreparedOperation{}, false, domain.Reject(domain.Conflict)
+	}
+	return prior, true, nil
+}
+
+// LookupPreparationCandidate exposes only immutable identity for exact replay
+// comparison. Current dispatch authority is required even after body disposal.
+func (s *Store) LookupPreparationCandidate(ctx context.Context, actor domain.Actor, device domain.DeviceID, request domain.RequestID) (domain.PreparedOperation, bool, error) {
+	authority := domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.TaskDispatch}
+	if authority.Validate() != nil || domain.TaskID(request).Validate() != nil {
+		return domain.PreparedOperation{}, false, domain.ErrInvalid
+	}
+	type result struct {
+		prior domain.PreparedOperation
+		found bool
+	}
+	value, err := transaction(ctx, s, func(tx *sql.Tx) (result, error) {
+		if _, err := authorizeOwnedDevice(ctx, tx, authority); err != nil {
+			return result{}, err
+		}
+		prior, found, err := lookupPreparationCandidate(ctx, tx, actor.Principal, device, request)
+		return result{prior: prior, found: found}, err
+	})
+	return value.prior, value.found, err
+}
+
+func lookupPreparationCandidate(ctx context.Context, tx *sql.Tx, owner domain.PrincipalID, device domain.DeviceID, request domain.RequestID) (domain.PreparedOperation, bool, error) {
 	var id domain.OperationID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM operations WHERE owner=? AND device=? AND preparation_key=?", owner, device, request).Scan(&id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -46,11 +78,8 @@ func lookupPreparation(ctx context.Context, tx *sql.Tx, owner domain.PrincipalID
 		return domain.PreparedOperation{}, false, err
 	}
 	c := op.view.Correlation
-	if c.Route.Version != 1 || c.Route.RequestID != request || c.Destination.Device != device || c.Owner.Principal != owner {
+	if !c.Route.OperationOwned() || c.Route.RequestID != request || c.Destination.Device != device || c.Owner.Principal != owner {
 		return domain.PreparedOperation{}, false, domain.Reject(domain.EvidenceInvalid)
-	}
-	if c.Route.InputDigest != input {
-		return domain.PreparedOperation{}, false, domain.Reject(domain.Conflict)
 	}
 	return domain.PreparedOperation{Correlation: c, ExpiresAt: op.view.ExpiresAt}, true, nil
 }
@@ -78,7 +107,7 @@ func authorizeCorrelation(ctx context.Context, tx *sql.Tx, actor domain.Actor, c
 }
 
 func preparationIdentityMatches(route domain.OperationRoute, key sql.NullString) bool {
-	if route.Version == 1 {
+	if route.OperationOwned() {
 		return key.Valid && key.String == string(route.RequestID)
 	}
 	return !key.Valid

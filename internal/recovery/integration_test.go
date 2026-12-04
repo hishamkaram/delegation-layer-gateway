@@ -298,7 +298,7 @@ func (f *recoveryTLS) responseBody(t *testing.T, c protocol.Command, p domain.Ro
 		response = f.taskObservation(t, c, operation)
 	case protocol.ResolveProject:
 		t.Fatal("workspace resolution is outside the legacy recovery fixture")
-	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels:
+	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction:
 		t.Fatal("unexpected recovery operation")
 	default:
 		t.Fatal("unexpected recovery operation")
