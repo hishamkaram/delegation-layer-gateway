@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -172,6 +173,12 @@ func (r request) scopedStartGuard(ctx context.Context) (func() error, error) {
 	if state.RootDirectory != r.project.Root || state.RootContext != r.project.RootToken {
 		return nil, errors.Join(ErrConflict, lease.Close())
 	}
+	if r.command.Operation == protocol.ResumeExisting && !r.scoped.selection.Device() {
+		if err = r.recoveryScopeAllowed(state); err != nil {
+			return nil, errors.Join(err, lease.Close())
+		}
+		return lease.Close, nil
+	}
 	current, err := selectFilesystemScope(state, r.scoped.selection.ScopeID)
 	if err == nil {
 		err = checkSelectionAccess(state, r.scoped.selection)
@@ -183,6 +190,33 @@ func (r request) scopedStartGuard(ctx context.Context) (func() error, error) {
 		return nil, errors.Join(err, lease.Close())
 	}
 	return lease.Close, nil
+}
+
+func (r request) recoveryScopeAllowed(state WorkspaceSnapshot) error {
+	if state.Access != (domain.AccessPolicy{}) {
+		if state.Access.Validate() != nil {
+			return ErrEvidence
+		}
+		if state.Access.Mode == domain.AccessUnrestricted {
+			return nil
+		}
+	}
+	current, err := selectFilesystemScope(state, r.scoped.selection.ScopeID)
+	if err != nil {
+		return err
+	}
+	switch current.Kind {
+	case "workspace":
+		if current.ExpectedWorkspace != r.scoped.scope.ExpectedWorkspace {
+			return ErrConflict
+		}
+	case "user_temp", "shared_temp":
+		// Native supplies and validates these automatic scope identities;
+		// they have no profile approval token to compare with the receipt.
+	default:
+		return ErrConflict
+	}
+	return nil
 }
 
 func requireRouteFeatures(features []string, filesystem bool) error {
@@ -263,8 +297,8 @@ func (a *Adapter) executeRoutedExecution(ctx context.Context, r request, owner *
 		return failed(r.command.Operation, ErrPending)
 	}
 	if r.command.Operation == protocol.ResumeExisting {
-		// Recovery uses the canonical receipt's saved tokens. Its old approval
-		// may be gone; Native alone decides existing-only recovery eligibility.
+		// Recovery preserves the canonical receipt's saved Native tokens.
+		// The profile lease rechecks current access at actual recovery Start.
 		if !root.OriginRegistered || root.Origin == nil || !root.Origin.AdmissionOpen {
 			return failed(r.command.Operation, ErrConfiguration)
 		}

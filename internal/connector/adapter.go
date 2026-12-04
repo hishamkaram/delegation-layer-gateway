@@ -123,7 +123,7 @@ func (a *Adapter) finishControl(ctx context.Context, r request, owner *controlOw
 	if err := a.settle(owner, held); err != nil {
 		return failed(r.command.Operation, err)
 	}
-	if reply.Error != nil || r.config.ProjectStore == nil {
+	if reply.Error != nil && reply.Error.LastObservation == nil || r.config.ProjectStore == nil {
 		return reply
 	}
 	guard := owner.publication
@@ -249,7 +249,7 @@ func (a *Adapter) invoke(ctx context.Context, r request, owner *controlOwner) (c
 		return cliResponse{}, err
 	}
 	call.directory = owner.temporary
-	if r.scoped != nil && !r.rootOnly && (r.command.Operation == protocol.ContextInspect || r.command.Operation == protocol.Admit || r.command.Operation == protocol.Continue || r.command.Operation == protocol.ResumeExisting && r.scoped.selection.Device()) {
+	if r.scoped != nil && !r.rootOnly && (r.command.Operation == protocol.ContextInspect || r.command.Operation == protocol.Admit || r.command.Operation == protocol.Continue || r.command.Operation == protocol.ResumeExisting) {
 		call.startGuard = r.scopedStartGuard
 	} else if r.workspace != nil && (r.command.Operation == protocol.Admit || r.command.Operation == protocol.ResumeExisting) {
 		call.startGuard = r.startGuard
@@ -288,7 +288,7 @@ func (a *Adapter) invokeReply(ctx context.Context, r request, owner *controlOwne
 
 func (r request) failedTaskResponse(response cliResponse) protocol.Reply {
 	if r.config.NativeParity && response.Failure != nil {
-		return nativeFailureReply(r.command.Operation, response.Failure)
+		return r.nativeStatusFailure(response)
 	}
 	if response.Failure != nil {
 		candidate := protocol.Failure{Code: response.Failure.Code, Retryable: true, Stage: safeNativeStage(response.Failure.Stage)}

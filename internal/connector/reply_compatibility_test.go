@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -10,13 +11,35 @@ import (
 
 func serviceReply(t *testing.T, f *fixture, command protocol.Command, version int) protocol.Reply {
 	t.Helper()
+	// These assertions target Native wire semantics. Explicit expiry cases use
+	// serviceReplyWithBudget or their own original one-second control below.
+	return serviceReplyWithBudget(t, f, command, version, 5*time.Second)
+}
+
+func serviceReplyWithBudget(t *testing.T, f *fixture, command protocol.Command, version int, budget time.Duration) protocol.Reply {
+	t.Helper()
+	config := f.adapter.snapshot().Config
+	if config.ControlTimeout != budget {
+		config.ControlTimeout = budget
+		if err := f.adapter.Reload(t.Context(), config); err != nil {
+			t.Fatal(err)
+		}
+	}
 	peer := &fakePeer{incoming: make(chan control, 1)}
 	attachedService(t, f, peer)
 	control := peer.control(t, command, 1)
 	control.frame.Version = version
+	started := time.Now()
 	peer.incoming <- control
 	select {
 	case reply := <-control.reply:
+		if reply.Error != nil && reply.Error.Stage == "" {
+			commands := make([]string, 0)
+			for _, call := range f.calls() {
+				commands = append(commands, call.Command)
+			}
+			t.Logf("unstaged fixture control after %s: code=%s Native commands=%v", time.Since(started), reply.Error.Code, commands)
+		}
 		return reply
 	case <-time.After(10 * time.Second):
 		t.Fatal("service did not return a joined control reply")
@@ -139,8 +162,78 @@ func checkServiceFailureCodeContract(t *testing.T, contract failureContractCase,
 		return
 	}
 	if reply.Error == nil || reply.Error.Code != nativeCode || reply.Error.Stage != "collect" || !reply.Error.Retryable || reply.ValidateVersion(protocol.WireVersion2) != nil {
-		t.Fatal("new operation contract lost the Native error code, stage or task retry default")
+		t.Fatalf("new operation contract lost the Native error code, stage or task retry default: %+v", reply.Error)
 	}
+}
+
+func TestCompatibilityControlDeadlineCanPreemptNativeFailure(t *testing.T) {
+	f, _, task := newRoutedFixture(t)
+	f.state.CollectExit, f.state.CollectFailure = 1, "unsupported_option"
+	f.writeState()
+	config := f.adapter.snapshot().Config
+	config.ControlTimeout = time.Nanosecond
+	if err := f.adapter.Reload(t.Context(), config); err != nil {
+		t.Fatal(err)
+	}
+	command := protocol.Command{Operation: protocol.Collect, Project: task.Origin.OperationID, Body: encoded(t, protocol.TaskControl{Task: task})}
+	reply := serviceReplyWithBudget(t, f, command, protocol.WireVersion2, time.Nanosecond)
+	if reply.Error == nil || reply.Error.Code != "expired" || reply.Error.Stage != "" {
+		t.Fatalf("expired control claimed Native's not-yet-observed failure: %+v", reply.Error)
+	}
+	for _, call := range f.calls() {
+		if call.Command == "collect" {
+			t.Fatal("expired fixture control reached Native collection")
+		}
+	}
+}
+
+func TestCompatibilityOneSecondBudgetCanPreemptLaterNativeFailure(t *testing.T) {
+	f, _, task := newRoutedFixture(t)
+	f.state.CollectExit, f.state.CollectFailure = 1, "unsupported_option"
+	f.writeState()
+	peer := &fakePeer{incoming: make(chan control, 1)}
+	attachedService(t, f, peer)
+	before := len(f.calls())
+	f.state.Block = "context"
+	f.writeState()
+	command := protocol.Command{Operation: protocol.Collect, Project: task.Origin.OperationID, Body: encoded(t, protocol.TaskControl{Task: task})}
+	control := peer.control(t, command, 1)
+	control.frame.Version = protocol.WireVersion2
+	peer.incoming <- control
+	waitForCompatibilityContextStart(t, f, before)
+	// This deliberately expires the real one-second fixture control budget
+	// while its already-started public CLI remains owned and joined.
+	expired, stop := context.WithTimeout(t.Context(), time.Second+50*time.Millisecond)
+	<-expired.Done()
+	stop()
+	f.release()
+	select {
+	case reply := <-control.reply:
+		if reply.Error == nil || reply.Error.Code != "pending" || reply.Error.Stage != "" {
+			t.Fatalf("expired preflight invented a later Native failure: %+v", reply.Error)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("expired fixture control failed to join")
+	}
+	for _, call := range f.calls() {
+		if call.Command == "collect" {
+			t.Fatal("exhausted fixture budget reached the later Native failure")
+		}
+	}
+}
+
+func waitForCompatibilityContextStart(t *testing.T, f *fixture, before int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, call := range f.calls()[before:] {
+			if call.Command == "context" {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("controlled Native preflight did not start")
 }
 
 func TestLegacyFailureProjectionUsesFrozenVocabularyWithoutMutatingInput(t *testing.T) {
@@ -214,7 +307,7 @@ func TestServiceV2MetadataFailuresRetainSafeNativeStage(t *testing.T) {
 			f, _, query := newModelsFixture(t)
 			reply := serviceReply(t, f, test.setup(t, f, query), protocol.WireVersion2)
 			if reply.Error == nil || reply.Error.Code != test.code || reply.Error.Stage != test.stage || reply.ValidateVersion(protocol.WireVersion2) != nil {
-				t.Fatal("v2 lost the validated Native failure stage")
+				t.Fatalf("v2 lost the validated Native failure stage: %+v", reply.Error)
 			}
 		})
 	}

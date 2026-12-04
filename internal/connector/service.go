@@ -342,7 +342,7 @@ func (s *Service) perform(owner context.Context, j *job) {
 }
 
 func publishControlReply(ctx context.Context, control control, reply protocol.Reply, completion protocol.ControlCompletion, guard *publicationGuard) (result error) {
-	if reply.Error != nil || guard == nil {
+	if reply.Error != nil && reply.Error.LastObservation == nil || guard == nil {
 		return control.ReplyControl(ctx, reply, completion)
 	}
 	release, err := guard.Lock(ctx)

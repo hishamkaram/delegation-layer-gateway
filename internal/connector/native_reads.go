@@ -102,7 +102,7 @@ func (a *Adapter) executeNativeRead(ctx context.Context, r request, owner *contr
 		return failed(r.command.Operation, err)
 	}
 	if response.Failure != nil {
-		return nativeFailureReply(r.command.Operation, response.Failure)
+		return r.nativeStatusFailure(response)
 	}
 	if response.exitCode != 0 || response.Error != "" {
 		return failed(r.command.Operation, ErrEvidence)

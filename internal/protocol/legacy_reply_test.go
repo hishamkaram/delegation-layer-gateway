@@ -52,7 +52,7 @@ func TestLegacyReceiverRejectsAddedSelectionAndCapabilityFields(t *testing.T) {
 }
 
 func TestLegacyReceiveRejectsNewErrorFieldPresenceBeforeTypedDecode(t *testing.T) {
-	for _, field := range []string{"component", "reason_code", "next_action"} {
+	for _, field := range []string{"component", "reason_code", "next_action", "last_observation"} {
 		payload := json.RawMessage(`{"operation":"status","error":{"code":"pending","retryable":true,"` + field + `":null}}`)
 		frame := Frame{Version: WireVersion2, Type: Response, RequestID: "g:1", Generation: Generation{BootEpoch: "boot", Counter: 1}, TTLMillis: 30000, Payload: payload}
 		data, err := Encode(frame, MaxFrameBytes)

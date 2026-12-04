@@ -126,15 +126,19 @@ type Reply struct {
 	Body      json.RawMessage `json:"body,omitempty"`
 }
 type Failure struct {
-	Stage      string `json:"stage,omitempty"`
-	Code       string `json:"code"`
-	Retryable  bool   `json:"retryable"`
-	Component  string `json:"component,omitempty"`
-	ReasonCode string `json:"reason_code,omitempty"`
-	NextAction string `json:"next_action,omitempty"`
+	Stage           string                    `json:"stage,omitempty"`
+	Code            string                    `json:"code"`
+	Retryable       bool                      `json:"retryable"`
+	Component       string                    `json:"component,omitempty"`
+	ReasonCode      string                    `json:"reason_code,omitempty"`
+	NextAction      string                    `json:"next_action,omitempty"`
+	LastObservation *NativeStatusErrorContext `json:"last_observation,omitempty"`
 }
 
 func (f Failure) Validate() error {
+	if f.LastObservation != nil && f.LastObservation.Validate() != nil {
+		return ErrInvalid
+	}
 	if f.Stage != "" && !identifier(f.Stage) {
 		return ErrInvalid
 	}
@@ -163,13 +167,7 @@ func (r Reply) ValidateVersion(version int) error {
 		return ErrInvalid
 	}
 	if r.Error != nil {
-		if len(r.Body) != 0 {
-			return ErrInvalid
-		}
-		if version != WireVersion3 && (r.Error.Component != "" || r.Error.ReasonCode != "" || r.Error.NextAction != "" || newFailureCode(r.Error.Code)) {
-			return ErrInvalid
-		}
-		return r.Error.Validate()
+		return r.validateFailureVersion(version)
 	}
 	if len(r.Body) == 0 || len(r.Body) > ReplyBodyLimit(version, r.Operation) || string(r.Body) == "null" {
 		return ErrInvalid
@@ -178,6 +176,24 @@ func (r Reply) ValidateVersion(version int) error {
 		return validateLegacyReplyShape(r)
 	}
 	return nil
+}
+
+func (r Reply) validateFailureVersion(version int) error {
+	if len(r.Body) != 0 {
+		return ErrInvalid
+	}
+	if version != WireVersion3 && (r.Error.Component != "" || r.Error.ReasonCode != "" || r.Error.NextAction != "" || r.Error.LastObservation != nil || newFailureCode(r.Error.Code)) {
+		return ErrInvalid
+	}
+	if context := r.Error.LastObservation; context != nil {
+		if r.Operation != Status && r.Operation != NativeTaskReadOp {
+			return ErrInvalid
+		}
+		if _, err := Encode(context, ReplyBodyLimit(version, r.Operation)); err != nil {
+			return err
+		}
+	}
+	return r.Error.Validate()
 }
 
 func newFailureCode(code string) bool {

@@ -12,6 +12,7 @@ func projectControlReply(reply protocol.Reply, version int, operation protocol.O
 	if reply.Error != nil && version != protocol.WireVersion3 {
 		copy := *reply.Error
 		copy.Component, copy.ReasonCode, copy.NextAction = "", "", ""
+		copy.LastObservation = nil
 		reply.Error = &copy
 	}
 	if reply.Error == nil || !legacyFailureContract(version, operation, routeVersion) {
