@@ -56,7 +56,7 @@ func (r request) validateCompactIntent() error {
 			return ErrEvidence
 		}
 		n := r.admission.Native
-		body = domain.FrozenRequest{Native: domain.NativeOptions{Version: n.Version, Provider: domain.ProviderID(n.Provider), Model: domain.Selection{Kind: domain.SelectionKind(n.Model.Kind), Value: n.Model.Value}, Effort: domain.Selection{Kind: domain.SelectionKind(n.Effort.Kind), Value: n.Effort.Value}, Permission: n.Permission, Budget: n.Budget, ReviewTarget: n.ReviewTarget, NativeTimeout: n.NativeTimeout, OutputSilenceTimeout: n.OutputSilenceTimeout}, Brief: r.admission.Brief, BriefPresent: true}
+		body = domain.FrozenRequest{Native: domain.NativeOptions{Version: n.Version, Provider: domain.ProviderID(n.Provider), Model: domain.Selection{Kind: domain.SelectionKind(n.Model.Kind), Value: n.Model.Value}, Effort: domain.Selection{Kind: domain.SelectionKind(n.Effort.Kind), Value: n.Effort.Value}, Permission: n.Permission, Budget: n.Budget, ReviewTarget: n.ReviewTarget, NativeTimeout: n.NativeTimeout, OutputSilenceTimeout: n.OutputSilenceTimeout, DefaultPolicy: n.DefaultPolicy, Interactive: n.Interactive}, Brief: r.admission.Brief, BriefPresent: true}
 	case r.continuation != nil:
 		body, err = continuationIntent(*r.continuation, c, r.config.GatewayID)
 		if err != nil {
@@ -89,7 +89,7 @@ func continuationIntent(value protocol.Continuation, c domain.Correlation, gatew
 
 func (r request) continuationInvocation(ctx context.Context, owner *controlOwner) (invocation, error) {
 	value := r.continuation
-	if value == nil || r.scoped == nil || r.scoped.scope.ExpectedWorkspace == "" {
+	if value == nil || r.scoped == nil || r.scoped.scope.ExpectedWorkspace == "" && !r.scoped.selection.Device() {
 		return invocation{}, ErrEvidence
 	}
 	prior, err := protocol.Encode(value.Predecessor.Origin, protocol.NativeInputRecordBytes)
@@ -109,6 +109,9 @@ func (r request) continuationInvocation(ctx context.Context, owner *controlOwner
 		return invocation{}, err
 	}
 	args := []string{"--task", value.Predecessor.TaskID, "--id", r.task.TaskID, "--expected-root", r.project.RootToken, "--expected-project-sha256", strings.TrimPrefix(value.Predecessor.Context.Project, "ctx1_"), "--expected-spec-sha256", value.Predecessor.SpecSHA256, "--expected-origin", priorFile, "--origin", originFile, "--include-workspace-constraint"}
+	if r.scoped.selection.Device() {
+		args = append(args, "--device-path")
+	}
 	if value.BriefPresent {
 		brief, briefErr := owner.file("brief.txt", []byte(value.Brief))
 		if briefErr != nil {

@@ -46,6 +46,9 @@ func (a *Adapter) discoverModels(ctx context.Context, r request, owner *controlO
 	if !scopedModelsSupported(root.Features) {
 		return protocol.Reply{Operation: r.command.Operation, Error: &protocol.Failure{Code: "delegate_upgrade_required", Stage: "models"}}
 	}
+	if refusal := deviceCwdFailure(root.Features, r.models.Selection); refusal != nil {
+		return protocol.Reply{Operation: r.command.Operation, Error: refusal}
+	}
 	r, err = a.bindScopedProject(ctx, r, owner)
 	if err != nil {
 		return failed(r.command.Operation, err)
@@ -79,6 +82,9 @@ func scopedModelsSupported(features []string) bool {
 }
 
 func (a *Adapter) runModels(ctx context.Context, r request, owner *controlOwner) (cliResponse, error) {
+	if r.scoped.selection.Device() {
+		return a.run(ctx, invocation{command: "models", config: r.config, directory: owner.temporary, startGuard: r.scopedStartGuard, args: []string{"models", "--root", r.project.Root, "--provider", r.models.Provider, "--expected-root", r.project.RootToken, "--cwd", r.project.Directory, "--device-path", "--json"}})
+	}
 	workspace, err := owner.file("models-workspace.txt", []byte(r.scoped.scope.ExpectedWorkspace))
 	if err != nil {
 		return cliResponse{}, err
@@ -177,14 +183,7 @@ func (r request) modelPage(catalog nativeModelCatalog, observed time.Time) (prot
 	}
 	version := sha256.Sum256(catalogBytes)
 	page.Version = hex.EncodeToString(version[:])
-	bindingBytes, err := protocol.Encode(struct {
-		Version        int    `json:"version"`
-		Root           string `json:"root"`
-		Scope          string `json:"scope"`
-		Path           string `json:"path"`
-		WorkspaceGuard string `json:"workspace_guard"`
-		Provider       string `json:"provider"`
-	}{1, r.command.Root, r.models.Selection.ScopeID, r.scoped.selection.RelativePath, protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace), r.models.Provider}, 16<<10)
+	bindingBytes, err := r.modelCursorBinding()
 	if err != nil {
 		return page, err
 	}
@@ -209,4 +208,24 @@ func (r request) modelPage(catalog nativeModelCatalog, observed time.Time) (prot
 		return page, ErrEvidence
 	}
 	return page, nil
+}
+
+func (r request) modelCursorBinding() ([]byte, error) {
+	if r.models.Selection.Device() {
+		return protocol.Encode(struct {
+			Version   int                    `json:"version"`
+			Root      string                 `json:"root"`
+			Selection protocol.FileSelection `json:"selection"`
+			Provider  string                 `json:"provider"`
+		}{2, r.command.Root, r.models.Selection, r.models.Provider}, 16<<10)
+	}
+
+	return protocol.Encode(struct {
+		Version        int    `json:"version"`
+		Root           string `json:"root"`
+		Scope          string `json:"scope"`
+		Path           string `json:"path"`
+		WorkspaceGuard string `json:"workspace_guard"`
+		Provider       string `json:"provider"`
+	}{1, r.command.Root, r.models.Selection.ScopeID, r.scoped.selection.RelativePath, protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace), r.models.Provider}, 16<<10)
 }

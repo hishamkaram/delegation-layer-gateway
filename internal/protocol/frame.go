@@ -10,6 +10,8 @@ const (
 	Subprotocol   = "delegate-gateway.v1"
 	WireVersion2  = 2
 	SubprotocolV2 = "delegate-gateway.v2"
+	WireVersion3  = 3
+	SubprotocolV3 = "delegate-gateway.v3"
 	// Native contract compatibility is independent of the negotiated wire.
 	NativeContractVersion = 1
 	MaxFrameBytes         = 1 << 20
@@ -26,6 +28,8 @@ func WireSubprotocol(version int) (string, error) {
 		return Subprotocol, nil
 	case WireVersion2:
 		return SubprotocolV2, nil
+	case WireVersion3:
+		return SubprotocolV3, nil
 	default:
 		return "", ErrInvalid
 	}
@@ -37,10 +41,19 @@ func SubprotocolVersion(value string) (int, error) {
 		return Version, nil
 	case SubprotocolV2:
 		return WireVersion2, nil
+	case SubprotocolV3:
+		return WireVersion3, nil
 	default:
 		return 0, ErrInvalid
 	}
 }
+
+func SupportedWireVersion(version int) bool {
+	return version == Version || WorkspaceWire(version)
+}
+
+// WorkspaceWire identifies the negotiated owned-device routing family.
+func WorkspaceWire(version int) bool { return version == WireVersion2 || version == WireVersion3 }
 
 type Kind string
 
@@ -94,7 +107,7 @@ func (f Frame) Validate() error {
 }
 
 func (f Frame) ValidateVersion(version int) error {
-	if (version != Version && version != WireVersion2) || f.Version != version || f.Type.Validate() != nil || !identifier(f.RequestID) || f.Generation.Validate() != nil {
+	if !SupportedWireVersion(version) || f.Version != version || f.Type.Validate() != nil || !identifier(f.RequestID) || f.Generation.Validate() != nil {
 		return ErrInvalid
 	}
 	if f.OperationID != "" && !identifier(f.OperationID) {
@@ -114,11 +127,19 @@ func DecodeFrame(data []byte) (Frame, error) {
 // never accepted on a v1 session, even when its remaining envelope is identical.
 func DecodeFrameVersion(data []byte, version int) (Frame, error) {
 	var frame Frame
-	if err := DecodeStrict(data, &frame, MaxFrameBytes); err != nil {
+	if err := DecodeStrictVersion(data, &frame, FrameReadLimit(version), version); err != nil {
 		return Frame{}, err
 	}
 	if err := frame.ValidateVersion(version); err != nil {
 		return Frame{}, err
+	}
+	if err := validateFrameExtent(frame, len(data)); err != nil {
+		return Frame{}, err
+	}
+	if version != WireVersion3 && frame.Type == Response {
+		if err := validateLegacyResponseJSON(frame.Payload); err != nil {
+			return Frame{}, err
+		}
 	}
 	return frame, nil
 }
@@ -133,7 +154,7 @@ func EncodeFrameVersion(frame Frame, version int) ([]byte, error) {
 	if err := frame.ValidateVersion(version); err != nil {
 		return nil, err
 	}
-	data, err := Encode(frame, MaxFrameBytes)
+	data, err := Encode(frame, frameEncodingLimit(version, frame.Type))
 	if err != nil {
 		return nil, err
 	}
@@ -176,20 +197,25 @@ const (
 )
 
 func (o Operation) Validate() error {
-	return o.ValidateVersion(WireVersion2)
+	return o.ValidateVersion(WireVersion3)
 }
 
 // ValidateVersion closes each wire operation set. Validate alone recognizes
 // the complete internal union used by durable control accounting.
 func (o Operation) ValidateVersion(version int) error {
-	if version != Version && version != WireVersion2 {
+	if !SupportedWireVersion(version) {
 		return ErrInvalid
 	}
 	switch o {
+	case NativeTaskReadOp, NativeCatalogReadOp, ReplyInteraction, SteerInteraction:
+		if version == WireVersion3 {
+			return nil
+		}
+		return ErrInvalid
 	case ContextInspect, Admit, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel, OriginBarrier, OriginInventory, OriginReopen:
 		return nil
 	case Continue, ResolveProject, SelectProject, ProviderModels, FilesystemScopes, ListDirectory, ReadFile, InspectFile, InspectGit:
-		if version == WireVersion2 {
+		if WorkspaceWire(version) {
 			return nil
 		}
 	default:
@@ -203,11 +229,15 @@ func (o Operation) Administrative() bool {
 }
 
 func (o Operation) RootRouted() bool {
-	return o == ContextInspect || o.Administrative() || o == ResolveProject || o == SelectProject || o == ProviderModels || o.Filesystem()
+	return o == ContextInspect || o.Administrative() || o == ResolveProject || o == SelectProject || o == ProviderModels || o.Filesystem() || o == NativeTaskReadOp || o == NativeCatalogReadOp
 }
 
 func (o Operation) AllowedRecoveryOnly() bool {
 	switch o {
+	case NativeTaskReadOp, NativeCatalogReadOp:
+		return true
+	case ReplyInteraction, SteerInteraction:
+		return false
 	case ContextInspect, Resolve, FenceAbsent, Status, Collect, ResultChunk, Cancel, OriginBarrier, OriginInventory:
 		return true
 	case Admit, Continue, ResumeExisting, OriginReopen, ResolveProject, SelectProject, ProviderModels, FilesystemScopes, ListDirectory, ReadFile, InspectFile, InspectGit:
@@ -247,8 +277,8 @@ func DecodeCommandVersion(frame Frame, version int) (Command, error) {
 			return command, err
 		}
 		command = Command{Operation: legacy.Operation, Project: legacy.Project, Body: legacy.Body}
-	case WireVersion2:
-		if err := DecodeStrict(frame.Payload, &command, MaxFrameBytes); err != nil {
+	case WireVersion2, WireVersion3:
+		if err := DecodeStrictVersion(frame.Payload, &command, MaxFrameBytes, version); err != nil {
 			return command, err
 		}
 	default:
@@ -264,12 +294,19 @@ func (c Command) ValidateVersion(version int) error {
 	if c.Operation.ValidateVersion(version) != nil || len(c.Body) == 0 || string(c.Body) == "null" {
 		return ErrInvalid
 	}
+	if version != WireVersion3 && c.requiresWireV3() {
+		return ErrInvalid
+	}
 	if version == Version {
 		if c.Root == "" && identifier(c.Project) {
 			return nil
 		}
 		return ErrInvalid
 	}
+	return c.validateWorkspaceRouting()
+}
+
+func (c Command) validateWorkspaceRouting() error {
 	if c.Root != "" {
 		if !guardToken(c.Root) || c.Project != "" {
 			return ErrInvalid
@@ -285,11 +322,31 @@ func (c Command) ValidateVersion(version int) error {
 	return ErrInvalid
 }
 
+func (c Command) requiresWireV3() bool {
+	var shape struct {
+		Native    json.RawMessage `json:"native"`
+		Task      TaskBinding     `json:"task"`
+		Selection FileSelection   `json:"selection"`
+	}
+	if json.Unmarshal(c.Body, &shape) != nil {
+		return false
+	}
+	var options struct {
+		Version       int             `json:"version"`
+		DefaultPolicy json.RawMessage `json:"default_policy"`
+		Interactive   json.RawMessage `json:"interactive"`
+	}
+	if shape.Native != nil && json.Unmarshal(shape.Native, &options) != nil {
+		return false
+	}
+	return options.Version == 2 || options.DefaultPolicy != nil || options.Interactive != nil || shape.Task.Route.Version == 2 || shape.Selection.Version == 2
+}
+
 func (o Operation) Filesystem() bool {
 	switch o {
 	case FilesystemScopes, ListDirectory, ReadFile, InspectFile, InspectGit:
 		return true
-	case ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
+	case NativeTaskReadOp, NativeCatalogReadOp, ReplyInteraction, SteerInteraction, ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
 		OriginBarrier, OriginInventory, OriginReopen, ResolveProject, SelectProject, ProviderModels:
 		return false
 	default:

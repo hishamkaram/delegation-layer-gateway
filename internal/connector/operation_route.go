@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
@@ -44,6 +45,9 @@ func (a *Adapter) decodeSelection(ctx context.Context, r request) (request, erro
 	}
 	r.project = Project{Root: state.RootDirectory, RootToken: state.RootContext}
 	r.scoped = &scopedRequest{selection: r.selection.Selection}
+	if err = checkSelectionAccess(state, r.selection.Selection); err != nil {
+		return request{}, err
+	}
 	return r, nil
 }
 
@@ -58,6 +62,9 @@ func (a *Adapter) bindScopedProject(ctx context.Context, r request, owner *contr
 	scope, err := selectFilesystemScope(state, r.scoped.selection.ScopeID)
 	if err != nil {
 		return r, err
+	}
+	if r.scoped.selection.Device() {
+		return r.bindDeviceScopedProject(state, scope)
 	}
 	if scope.Kind != "workspace" {
 		directory, lookupErr := a.automaticScopeDirectory(ctx, r, owner, scope.Kind)
@@ -82,9 +89,24 @@ func (a *Adapter) bindScopedProject(ctx context.Context, r request, owner *contr
 		}
 		r.scoped.scope.ExpectedWorkspace = token
 	}
-	if r.task.Route.Version == 1 && protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace) != r.task.Route.WorkspaceGuard {
+	if r.task.Route.OperationOwned() && protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace) != r.task.Route.WorkspaceGuard {
 		return r, ErrConflict
 	}
+	return r, nil
+}
+
+func (r request) bindDeviceScopedProject(state WorkspaceSnapshot, scope filesystemScope) (request, error) {
+	if err := checkSelectionAccess(state, r.scoped.selection); err != nil {
+		return r, err
+	}
+	selected, pathErr := r.scoped.selection.Path()
+	if pathErr != nil {
+		return r, ErrEvidence
+	}
+	copy := *r.scoped
+	copy.scope = scope
+	r.scoped = &copy
+	r.project.Directory = selected
 	return r, nil
 }
 
@@ -151,6 +173,9 @@ func (r request) scopedStartGuard(ctx context.Context) (func() error, error) {
 		return nil, errors.Join(ErrConflict, lease.Close())
 	}
 	current, err := selectFilesystemScope(state, r.scoped.selection.ScopeID)
+	if err == nil {
+		err = checkSelectionAccess(state, r.scoped.selection)
+	}
 	if err == nil && current.Kind == "workspace" && current != r.scoped.scope {
 		err = ErrConflict
 	}
@@ -188,13 +213,43 @@ func (a *Adapter) executeRouted(ctx context.Context, r request, owner *controlOw
 	if r.task.Origin.Binding != "" && !slices.Contains(root.Features, protocol.FeatureOriginBinding) {
 		return failed(r.command.Operation, ErrUnsupported)
 	}
+	if r.admission != nil && r.admission.Native.Version == 2 && !slices.Contains(root.Features, protocol.FeatureGatewayPermissionV2) {
+		return failed(r.command.Operation, ErrUnsupported)
+	}
+	if r.task.Route.Selection.Device() && !slices.Contains(root.Features, protocol.FeatureDeviceFilesystem) {
+		return failed(r.command.Operation, ErrUnsupported)
+	}
 	if taskControl(r.command.Operation) {
 		return a.executeTaskControl(ctx, r, owner)
 	}
 	return a.executeRoutedExecution(ctx, r, owner, root)
 }
 
+func nativeFeatureFailure(operation protocol.Operation, feature string) protocol.Reply {
+	return protocol.Reply{Operation: operation, Error: &protocol.Failure{Code: "unsupported_feature", Component: "native", ReasonCode: feature, NextAction: "upgrade_native"}}
+}
+
+func deviceCwdFailure(features []string, selection protocol.FileSelection) *protocol.Failure {
+	if !selection.Device() {
+		return nil
+	}
+	if !slices.Contains(features, protocol.FeatureDevicePathContext) {
+		return &protocol.Failure{Code: "device_not_ready", Component: "native", Stage: "context", ReasonCode: "device_path_not_enabled", NextAction: "enable_native_device_path"}
+	}
+	path, err := selection.Path()
+	if err != nil {
+		return &protocol.Failure{Code: "evidence_invalid"}
+	}
+	if !utf8.ValidString(path) && !slices.Contains(features, protocol.FeatureBytePath) {
+		return nativeFeatureFailure(protocol.SelectProject, protocol.FeatureBytePath).Error
+	}
+	return nil
+}
+
 func (a *Adapter) executeRoutedExecution(ctx context.Context, r request, owner *controlOwner, root protocol.RootCapability) protocol.Reply {
+	if refusal := deviceCwdFailure(root.Features, r.task.Route.Selection); refusal != nil {
+		return protocol.Reply{Operation: r.command.Operation, Error: refusal}
+	}
 	if r.command.Operation != protocol.Admit && r.command.Operation != protocol.Continue && r.command.Operation != protocol.ResumeExisting {
 		return failed(r.command.Operation, ErrEvidence)
 	}
@@ -249,8 +304,14 @@ func (a *Adapter) selectProject(ctx context.Context, r request, owner *controlOw
 	if err != nil {
 		return failed(r.command.Operation, err)
 	}
-	if err = requireRouteFeatures(root.Features, true); err != nil {
+	if err = requireRouteFeatures(root.Features, !r.selection.Selection.Device()); err != nil {
 		return failed(r.command.Operation, err)
+	}
+	if r.selection.Selection.Device() && !slices.Contains(root.Features, protocol.FeatureDeviceFilesystem) {
+		return failed(r.command.Operation, ErrUnsupported)
+	}
+	if refusal := deviceCwdFailure(root.Features, r.selection.Selection); refusal != nil {
+		return protocol.Reply{Operation: r.command.Operation, Error: refusal}
 	}
 	r, err = a.bindScopedProject(ctx, r, owner)
 	if err != nil {
@@ -261,7 +322,7 @@ func (a *Adapter) selectProject(ctx context.Context, r request, owner *controlOw
 		return failed(r.command.Operation, err)
 	}
 	c := probe.Connector
-	if c == nil || c.RootToken != r.project.RootToken || !validNativeProjectToken(c.ProjectToken) || !protocol.NativeFeaturesCompatible(c.Features) || !r.matchesSelectedWorkspace(c.WorkspaceConstraint) {
+	if !r.validSelectionContext(c) {
 		return failed(r.command.Operation, ErrEvidence)
 	}
 	providers, err := a.providerCatalog(ctx, r, owner)
@@ -275,6 +336,10 @@ func (a *Adapter) selectProject(ctx context.Context, r request, owner *controlOw
 	return a.publishMetadata(ctx, r, result)
 }
 
+func (r request) validSelectionContext(c *cliConnector) bool {
+	return c != nil && c.RootToken == r.project.RootToken && validNativeProjectToken(c.ProjectToken) && protocol.NativeFeaturesCompatible(c.Features) && r.matchesSelectedWorkspace(c.WorkspaceConstraint) && r.matchesDeviceConstraint(c.DevicePath)
+}
+
 func (r request) matchesSelectedWorkspace(constraint *workspaceConstraint) bool {
 	if r.scoped.scope.ExpectedWorkspace == "" {
 		return constraint == nil
@@ -284,7 +349,11 @@ func (r request) matchesSelectedWorkspace(constraint *workspaceConstraint) bool 
 
 func selectionObservation(r request, c *cliConnector, providers []protocol.NativeProviderCapability, now time.Time) (protocol.SelectionObservation, error) {
 	result := protocol.SelectionObservation{Selection: r.selection.Selection, Context: protocol.ContextBinding{Root: protocol.WireContextGuard(c.RootToken), Project: protocol.WireContextGuard(c.ProjectToken)}, Providers: providers, Features: protocol.RecognizedNativeFeatures(c.Features), ObservedAt: now}
-	result.WorkspaceGuard = protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace)
+	if r.selection.Selection.Device() {
+		result.DevicePath = protocol.DevicePathConstraint{Version: 1}
+	} else {
+		result.WorkspaceGuard = protocol.WireContextGuard(r.scoped.scope.ExpectedWorkspace)
+	}
 	if c.OriginBarrier != nil {
 		result.AdmissionGeneration = c.OriginBarrier.Generation
 		result.AdmissionOpen = c.OriginBarrier.AdmissionOpen

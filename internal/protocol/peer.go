@@ -126,14 +126,25 @@ type Reply struct {
 	Body      json.RawMessage `json:"body,omitempty"`
 }
 type Failure struct {
-	Stage     string `json:"stage,omitempty"`
-	Code      string `json:"code"`
-	Retryable bool   `json:"retryable"`
+	Stage      string `json:"stage,omitempty"`
+	Code       string `json:"code"`
+	Retryable  bool   `json:"retryable"`
+	Component  string `json:"component,omitempty"`
+	ReasonCode string `json:"reason_code,omitempty"`
+	NextAction string `json:"next_action,omitempty"`
 }
 
 func (f Failure) Validate() error {
 	if f.Stage != "" && !identifier(f.Stage) {
 		return ErrInvalid
+	}
+	for _, value := range []string{f.Component, f.ReasonCode, f.NextAction} {
+		if value != "" && !identifier(value) {
+			return ErrInvalid
+		}
+	}
+	if newFailureCode(f.Code) {
+		return nil
 	}
 	switch f.Code {
 	case "invalid_request", "unauthenticated", "forbidden", "not_found", "device_offline", "device_not_ready", "conflict", "expired", "pending", "admission_unknown", "permanently_refused", "context_mismatch", "incompatible_delegate", "resource_limit", "result_unavailable", "evidence_invalid", "timeout", "result_verification_timeout", "protocol_error", "not_directory", "not_regular_file", "outside_scope", "os_permission_denied", "changed", "catalog_changed", "unsupported_option", "unsupported_feature", "connector_upgrade_required", "delegate_upgrade_required", "authorization_denied", "migration_required", "temp_unavailable":
@@ -144,7 +155,7 @@ func (f Failure) Validate() error {
 }
 
 func (r Reply) Validate() error {
-	return r.ValidateVersion(WireVersion2)
+	return r.ValidateVersion(WireVersion3)
 }
 
 func (r Reply) ValidateVersion(version int) error {
@@ -155,12 +166,29 @@ func (r Reply) ValidateVersion(version int) error {
 		if len(r.Body) != 0 {
 			return ErrInvalid
 		}
+		if version != WireVersion3 && (r.Error.Component != "" || r.Error.ReasonCode != "" || r.Error.NextAction != "" || newFailureCode(r.Error.Code)) {
+			return ErrInvalid
+		}
 		return r.Error.Validate()
 	}
-	if len(r.Body) == 0 || string(r.Body) == "null" {
+	if len(r.Body) == 0 || len(r.Body) > ReplyBodyLimit(version, r.Operation) || string(r.Body) == "null" {
 		return ErrInvalid
 	}
+	if version != WireVersion3 {
+		return validateLegacyReplyShape(r)
+	}
 	return nil
+}
+
+func newFailureCode(code string) bool {
+	switch code {
+	case "continuation_unavailable", "delegate_installation_incomplete", "dispatch_failed", "provider_preflight_failed", "provider_preparation_failed", "provider_unavailable", "resource_pressure", "retry_later", "state_root_unavailable", "supervisor_migration_blocked", "supervisor_migration_unsupported", "supervisor_owner_incompatible", "supervisor_setup_failed", "supervisor_upgrade_required", "task_identity_mismatch", "task_launch_uncertain", "task_operation_failed", "task_request_conflict", "task_submission_preparation_failed", "task_submission_uncertain", "team_catalog_unavailable", "team_selection_invalid", "unsupported_continuation", "workspace_busy", "workspace_identity_changed", "workspace_preparation_failed", "workspace_provision_pending", "workspace_released":
+		return true
+	case "root_mismatch", "task_not_found", "task_evidence_invalid", "supervisor_unavailable", "supervisor_observation_timeout", "control_busy", "interaction_unavailable", "interaction_conflict", "interaction_closed", "interaction_request_invalid", "log_object_replaced", "log_truncated", "invalid_cursor", "cancelled", "observation_failed", "unsupported_permission", "unsupported_cwd_encoding":
+		return true
+	default:
+		return false
+	}
 }
 
 type Renewal struct {

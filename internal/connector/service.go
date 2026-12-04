@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -52,6 +53,9 @@ func (s *Service) report(ctx context.Context, p peer) error {
 		return ErrConfiguration
 	}
 	report, err := s.adapter.CapabilitiesV2(ctx)
+	if s.adapter.NativeParity() {
+		report, err = s.adapter.CapabilitiesV3(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -226,6 +230,9 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	version := protocol.Version
 	if s.adapter.WorkspaceMode() {
 		version = protocol.WireVersion2
+		if s.adapter.NativeParity() {
+			version = protocol.WireVersion3
+		}
 	}
 	command, decodeErr := protocol.DecodeCommandVersion(frame, version)
 	if decodeErr != nil {
@@ -311,7 +318,8 @@ func (s *Service) perform(owner context.Context, j *job) {
 		}
 		return err
 	}
-	reply := s.adapter.execute(ctx, j.command, acceptance{generation: j.generation, wireVersion: j.frame.Version, operationID: j.frame.OperationID, claim: accept, held: &j.held})
+	var publication *publicationGuard
+	reply := s.adapter.execute(ctx, j.command, acceptance{generation: j.generation, wireVersion: j.frame.Version, operationID: j.frame.OperationID, claim: accept, held: &j.held, retainPublication: func(guard *publicationGuard) { publication = guard }})
 	s.mu.Lock()
 	delete(s.active, j)
 	s.mu.Unlock()
@@ -320,7 +328,7 @@ func (s *Service) perform(owner context.Context, j *job) {
 	// unobserved after the census already accounts for its settled CLI.
 	completion := s.completion(j, claimed)
 	response, cancelResponse := context.WithTimeout(context.WithoutCancel(owner), 5*time.Second)
-	if replyErr := j.control.ReplyControl(response, reply, completion); replyErr != nil {
+	if replyErr := publishControlReply(response, j.control, reply, completion, publication); replyErr != nil {
 		s.recordError("reply_unavailable")
 		s.replyUnavailable(j.call)
 		if !claimed {
@@ -331,6 +339,18 @@ func (s *Service) perform(owner context.Context, j *job) {
 	}
 
 	cancelResponse()
+}
+
+func publishControlReply(ctx context.Context, control control, reply protocol.Reply, completion protocol.ControlCompletion, guard *publicationGuard) (result error) {
+	if reply.Error != nil || guard == nil {
+		return control.ReplyControl(ctx, reply, completion)
+	}
+	release, err := guard.Lock(ctx)
+	if err != nil {
+		return control.ReplyControl(ctx, failed(reply.Operation, err), completion)
+	}
+	defer func() { result = errors.Join(result, release()) }()
+	return control.ReplyControl(ctx, reply, completion)
 }
 func (s *Service) recordError(code string) { s.mu.Lock(); s.lastError = code; s.mu.Unlock() }
 

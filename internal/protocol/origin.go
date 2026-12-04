@@ -32,7 +32,7 @@ func OriginFromCorrelation(c domain.Correlation) (Origin, error) {
 	if c.Validate() != nil {
 		return Origin{}, ErrInvalid
 	}
-	if c.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(c.RequestVersion) {
 		origin, err := domain.CompactOrigin(c)
 		if err != nil {
 			return Origin{}, err
@@ -72,7 +72,7 @@ func TaskRouteFromDomain(route domain.OperationRoute) (TaskRoute, error) {
 	if route.Validate() != nil {
 		return TaskRoute{}, ErrInvalid
 	}
-	result := TaskRoute{Version: route.Version, Selection: FileSelection{ScopeID: route.ScopeID, RelativePath: route.RelativePath}, WorkspaceGuard: route.WorkspaceGuard, GuardFormat: FeatureProjectHashGuard}
+	result := TaskRoute{Version: route.Version, Selection: FileSelectionFromDomain(route.Selector()), WorkspaceGuard: route.WorkspaceGuard, GuardFormat: FeatureProjectHashGuard, DevicePath: route.DevicePath}
 	if result.Validate() != nil {
 		return TaskRoute{}, ErrInvalid
 	}

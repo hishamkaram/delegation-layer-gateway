@@ -3,8 +3,10 @@ package connector
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -15,6 +17,12 @@ func failure(op protocol.Operation, code string) protocol.Reply {
 func failed(op protocol.Operation, err error) protocol.Reply {
 	code := "evidence_invalid"
 	switch {
+	case errors.Is(err, errAccessDenied):
+		return protocol.Reply{Operation: op, Error: &protocol.Failure{Code: "authorization_denied", Stage: "local-access", Component: "connector", ReasonCode: "access_restricted", NextAction: "update_access_policy"}}
+	case errors.Is(err, errAccessChanged):
+		return protocol.Reply{Operation: op, Error: &protocol.Failure{Code: "context_mismatch", Stage: "local-access", Component: "connector", ReasonCode: "access_revision_changed", NextAction: "refresh_access_policy"}}
+	case errors.Is(err, errIncompatibleNative):
+		code = "incompatible_delegate"
 	case errors.Is(err, errNativeArguments):
 		return protocol.Reply{Operation: op, Error: &protocol.Failure{Code: "invalid_request", Stage: "validate-request"}}
 	case errors.Is(err, ErrCapacity):
@@ -32,7 +40,14 @@ func failed(op protocol.Operation, err error) protocol.Reply {
 }
 
 func bodyReply(op protocol.Operation, value any) protocol.Reply {
-	data, err := protocol.Encode(value, protocol.MaxFrameBytes)
+	return bodyReplyVersion(op, value, protocol.WireVersion2)
+}
+
+func bodyReplyVersion(op protocol.Operation, value any, version int) protocol.Reply {
+	data, err := protocol.EncodeReplyBody(value, version, op)
+	if errors.Is(err, protocol.ErrTooLarge) {
+		return failed(op, ErrCapacity)
+	}
 	if err != nil {
 		return failed(op, ErrEvidence)
 	}
@@ -46,11 +61,12 @@ func (a *Adapter) Execute(ctx context.Context, command protocol.Command) protoco
 }
 
 type acceptance struct {
-	generation  uint64
-	wireVersion int // Zero is the local API; Service supplies its negotiated wire.
-	operationID string
-	claim       func(context.Context) error
-	held        *permit
+	generation        uint64
+	wireVersion       int // Zero is the local API; Service supplies its negotiated wire.
+	operationID       string
+	claim             func(context.Context) error
+	held              *permit
+	retainPublication func(*publicationGuard)
 }
 
 func (a *Adapter) execute(ctx context.Context, command protocol.Command, accepted acceptance) (reply protocol.Reply) {
@@ -75,6 +91,9 @@ func (a *Adapter) execute(ctx context.Context, command protocol.Command, accepte
 		}
 	}
 	cfg := a.snapshot()
+	if accepted.wireVersion == 0 && cfg.NativeParity {
+		accepted.wireVersion = protocol.WireVersion3
+	}
 	if cfg.generation != accepted.generation {
 		held.release()
 		return failed(command.Operation, ErrConflict)
@@ -94,22 +113,49 @@ func (a *Adapter) execute(ctx context.Context, command protocol.Command, accepte
 		held.release()
 		return failed(command.Operation, err)
 	}
-	defer func() {
-		if settleErr := a.settle(owner, held); settleErr != nil {
-			reply = failed(command.Operation, settleErr)
-		}
-	}()
+	r.owner = owner
+	defer func() { reply = a.finishControl(ctx, r, owner, held, accepted, reply) }()
+
 	return a.executeOwned(ctx, r, owner)
 }
 
+func (a *Adapter) finishControl(ctx context.Context, r request, owner *controlOwner, held permit, accepted acceptance, reply protocol.Reply) protocol.Reply {
+	if err := a.settle(owner, held); err != nil {
+		return failed(r.command.Operation, err)
+	}
+	if reply.Error != nil || r.config.ProjectStore == nil {
+		return reply
+	}
+	guard := owner.publication
+	if guard == nil {
+		copy := r
+		copy.owner = nil
+		guard = &publicationGuard{adapter: a, request: copy, rootOnly: true}
+	}
+	release, err := guard.Lock(ctx)
+	if err != nil {
+		return failed(r.command.Operation, err)
+	}
+	if err = release(); err != nil {
+		return failed(r.command.Operation, err)
+	}
+	if accepted.retainPublication != nil {
+		accepted.retainPublication(guard)
+	}
+	return reply
+}
+
 func (a *Adapter) executeOwned(ctx context.Context, r request, owner *controlOwner) protocol.Reply {
+	if r.nativeTask != nil || r.nativeCatalog != nil {
+		return a.executeNativeRead(ctx, r, owner)
+	}
 	if r.models != nil {
 		return a.discoverModels(ctx, r, owner)
 	}
 	if r.selection != nil {
 		return a.selectProject(ctx, r, owner)
 	}
-	if r.task.Route.Version == 1 {
+	if r.task.Route.OperationOwned() {
 		return a.executeRouted(ctx, r, owner)
 	}
 	if r.filesystem != nil {
@@ -178,7 +224,7 @@ func (a *Adapter) inspect(ctx context.Context, r request, owner *controlOwner) (
 
 func compatible(r request, response cliResponse) bool {
 	c := response.Connector
-	return c != nil && c.ContractVersion == 1 && protocol.NativeFeaturesCompatible(c.Features) && c.RootToken == r.project.RootToken && c.ProjectToken == r.project.ProjectToken && r.matchesWorkspace(c.WorkspaceConstraint)
+	return c != nil && c.ContractVersion == 1 && protocol.NativeFeaturesCompatible(c.Features) && c.RootToken == r.project.RootToken && c.ProjectToken == r.project.ProjectToken && r.matchesWorkspace(c.WorkspaceConstraint) && r.matchesDeviceConstraint(c.DevicePath)
 }
 
 func registeredOrigin(r request, response cliResponse) bool {
@@ -203,11 +249,14 @@ func (a *Adapter) invoke(ctx context.Context, r request, owner *controlOwner) (c
 		return cliResponse{}, err
 	}
 	call.directory = owner.temporary
-	if r.scoped != nil && !r.rootOnly && (r.command.Operation == protocol.ContextInspect || r.command.Operation == protocol.Admit || r.command.Operation == protocol.Continue) {
+	if r.scoped != nil && !r.rootOnly && (r.command.Operation == protocol.ContextInspect || r.command.Operation == protocol.Admit || r.command.Operation == protocol.Continue || r.command.Operation == protocol.ResumeExisting && r.scoped.selection.Device()) {
 		call.startGuard = r.scopedStartGuard
 	} else if r.workspace != nil && (r.command.Operation == protocol.Admit || r.command.Operation == protocol.ResumeExisting) {
 		call.startGuard = r.startGuard
+	} else if r.config.NativeParity && r.config.ProjectStore != nil {
+		call.startGuard = r.rootReadGuard
 	}
+
 	return a.run(ctx, call)
 }
 
@@ -220,15 +269,10 @@ func (a *Adapter) invokeReply(ctx context.Context, r request, owner *controlOwne
 	// Only a fresh healthy guarded resolve can authorize its rejected projection.
 	rejectedCollect := r.command.Operation == protocol.Collect && response.exitCode == 4
 	if !rejectedCollect && (response.exitCode != 0 || response.Error != "" || response.Failure != nil) {
-		if response.Failure != nil {
-			// The task CLI has no retryable field; retain the existing task-control
-			// projection. Filesystem/model failures use their separate boundary.
-			candidate := protocol.Failure{Code: response.Failure.Code, Retryable: true, Stage: safeNativeStage(response.Failure.Stage)}
-			if candidate.Validate() == nil {
-				return protocol.Reply{Operation: r.command.Operation, Error: &candidate}
-			}
-		}
-		return failed(r.command.Operation, ErrPending)
+		return r.failedTaskResponse(response)
+	}
+	if r.command.Operation == protocol.Status && r.config.NativeParity {
+		return r.translate(response)
 	}
 	if r.command.Operation == protocol.FenceAbsent && !r.rootTaskProof(response) {
 		return failed(r.command.Operation, ErrEvidence)
@@ -240,6 +284,19 @@ func (a *Adapter) invokeReply(ctx context.Context, r request, owner *controlOwne
 		return a.canonicalReply(ctx, r, owner, response)
 	}
 	return r.translate(response)
+}
+
+func (r request) failedTaskResponse(response cliResponse) protocol.Reply {
+	if r.config.NativeParity && response.Failure != nil {
+		return nativeFailureReply(r.command.Operation, response.Failure)
+	}
+	if response.Failure != nil {
+		candidate := protocol.Failure{Code: response.Failure.Code, Retryable: true, Stage: safeNativeStage(response.Failure.Stage)}
+		if candidate.Validate() == nil {
+			return protocol.Reply{Operation: r.command.Operation, Error: &candidate}
+		}
+	}
+	return failed(r.command.Operation, ErrPending)
 }
 
 func (a *Adapter) canonicalReply(ctx context.Context, r request, owner *controlOwner, response cliResponse) protocol.Reply {
@@ -267,7 +324,7 @@ func needsCanonicalRead(op protocol.Operation, response cliResponse) bool {
 		return true
 	case protocol.FenceAbsent:
 		return response.Connector != nil && response.Connector.Resolution == "existing"
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ContextInspect, protocol.Resolve, protocol.ResultChunk, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ContextInspect, protocol.Resolve, protocol.ResultChunk, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
 		return false
 	default:
 		return false
@@ -303,11 +360,26 @@ func (a *Adapter) resume(ctx context.Context, r request, owner *controlOwner) pr
 	if response.Connector == nil || response.Connector.Receipt == nil || response.Connector.Resolution != "existing" {
 		return failure(r.command.Operation, "forbidden")
 	}
-	if r.task.Route.Version == 1 {
+	if r.task.Route.OperationOwned() {
 		receipt := response.Connector.Receipt
 		r.project.ProjectToken = receipt.ProjectToken
 		copy := *r.scoped
-		copy.scope.ExpectedWorkspace = receipt.WorkspaceConstraint.Token
+		if r.task.Route.Selection.Device() {
+			state, snapshotErr := r.config.ProjectStore.Snapshot(ctx)
+			if snapshotErr != nil {
+				return failed(r.command.Operation, snapshotErr)
+			}
+			if state.Access.Validate() != nil || state.Access.Mode != domain.AccessUnrestricted {
+				return failed(r.command.Operation, errAccessDenied)
+			}
+			copy.scope = filesystemScope{Kind: "device"}
+			copy.selection.AccessRevision = state.Access.Revision
+		} else {
+			if receipt.WorkspaceConstraint == nil {
+				return failed(r.command.Operation, ErrEvidence)
+			}
+			copy.scope.ExpectedWorkspace = receipt.WorkspaceConstraint.Token
+		}
 		r.scoped = &copy
 	}
 	return a.invokeReply(ctx, r, owner)
@@ -433,9 +505,9 @@ func detachedControl(owner context.Context, duration time.Duration) (context.Con
 
 func taskControl(operation protocol.Operation) bool {
 	switch operation {
-	case protocol.Resolve, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.FenceAbsent:
+	case protocol.Resolve, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.FenceAbsent, protocol.ReplyInteraction, protocol.SteerInteraction:
 		return true
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.ResumeExisting, protocol.ContextInspect, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.ResumeExisting, protocol.ContextInspect, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
 		return false
 	default:
 		return false
@@ -443,31 +515,63 @@ func taskControl(operation protocol.Operation) bool {
 }
 
 func (a *Adapter) executeTaskControl(ctx context.Context, r request, owner *controlOwner) protocol.Reply {
+	if err := a.taskControlFeature(ctx, r, owner); err != nil {
+		return failed(r.command.Operation, err)
+	}
 	switch r.command.Operation {
+	case protocol.ReplyInteraction, protocol.SteerInteraction:
+		return a.executeInteraction(ctx, r, owner)
 	case protocol.Resolve:
 		return a.invokeReply(ctx, r, owner)
 	case protocol.FenceAbsent:
 		return a.resolveOrFence(ctx, r, owner)
 	case protocol.Cancel:
 		return a.cancel(ctx, r, owner)
-	case protocol.Status, protocol.Collect, protocol.ResultChunk:
-		response, err := a.canonicalRead(ctx, r, owner)
-		if err != nil {
-			return failed(r.command.Operation, err)
+	case protocol.Status:
+		if r.config.NativeParity {
+			return a.invokeReply(ctx, r, owner)
 		}
-		if response.Connector.Resolution != "existing" {
-			return r.translate(response)
-		}
-		if response.Connector.Receipt == nil {
-			return failed(r.command.Operation, ErrEvidence)
-		}
-		r.task.SpecSHA256 = response.Connector.Receipt.SpecSHA256
-		return a.invokeReply(ctx, r, owner)
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.ResumeExisting, protocol.ContextInspect, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
+		return a.executeSavedTaskRead(ctx, r, owner)
+	case protocol.Collect, protocol.ResultChunk:
+		return a.executeSavedTaskRead(ctx, r, owner)
+
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.Admit, protocol.Continue, protocol.ResumeExisting, protocol.ContextInspect, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
 		return failed(r.command.Operation, ErrEvidence)
 	default:
 		return failed(r.command.Operation, ErrEvidence)
 	}
+}
+
+func (a *Adapter) executeSavedTaskRead(ctx context.Context, r request, owner *controlOwner) protocol.Reply {
+	response, err := a.canonicalRead(ctx, r, owner)
+	if err != nil {
+		return failed(r.command.Operation, err)
+	}
+	if response.Connector.Resolution != "existing" {
+		return r.translate(response)
+	}
+	if response.Connector.Receipt == nil {
+		return failed(r.command.Operation, ErrEvidence)
+	}
+	r.task.SpecSHA256 = response.Connector.Receipt.SpecSHA256
+	return a.invokeReply(ctx, r, owner)
+}
+
+func (a *Adapter) taskControlFeature(ctx context.Context, r request, owner *controlOwner) error {
+	if r.config.NativeParity && (r.command.Operation == protocol.Status || r.interaction != nil) {
+		root, err := a.verifiedRoot(ctx, r, owner)
+		if err != nil {
+			return err
+		}
+		feature := protocol.FeatureTaskObserve
+		if r.interaction != nil {
+			feature = protocol.FeatureTaskEvents
+		}
+		if !slices.Contains(root.Features, feature) {
+			return ErrUnsupported
+		}
+	}
+	return nil
 }
 
 // verifiedRoot validates the expected root without accessing a live project.

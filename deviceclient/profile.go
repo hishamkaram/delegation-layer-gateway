@@ -18,6 +18,7 @@ import (
 const (
 	profileName     = "profile.json"
 	maxProfileBytes = 8 << 20
+	profileVersion  = 4
 )
 
 type profile struct {
@@ -29,6 +30,7 @@ type profile struct {
 	DelegateRootContext string              `json:"delegate_root_context"`
 	DeviceName          string              `json:"device_name"`
 	PrivateCAFile       string              `json:"private_ca_file,omitempty"`
+	Access              AccessPolicy        `json:"access"`
 	Workspaces          []workspaceRecord   `json:"workspaces"`
 	Pins                []projectRecord     `json:"pins,omitempty"`
 }
@@ -129,7 +131,7 @@ func (s *profileStore) checkEmpty() error {
 
 func (p profile) valid() bool { return p.validBase() && validProjectRecords(p) }
 func (p profile) validBase() bool {
-	if p.Version != 3 || !localPath(p.DelegateExecutable) || !localPath(p.DelegateRoot) || !opaqueContext(p.DelegateRootContext) || !validName(p.DeviceName) {
+	if p.Version != profileVersion || p.Access.Validate() != nil || !localPath(p.DelegateExecutable) || !localPath(p.DelegateRoot) || !opaqueContext(p.DelegateRootContext) || !validName(p.DeviceName) {
 		return false
 	}
 	if p.PrivateCAFile != "" && !localPath(p.PrivateCAFile) {
@@ -187,7 +189,7 @@ func (s *profileStore) loadMode(migration bool) error {
 	if json.Unmarshal(data, &header) != nil {
 		return ErrProfile
 	}
-	if header.Version == 2 && !migration {
+	if (header.Version == 2 || header.Version == 3) && !migration {
 		return ErrMigrationRequired
 	}
 	current, preview, err := decodeProfileDocument(data, header.Version)
@@ -257,17 +259,9 @@ func (s *profileStore) Close() error {
 }
 
 func pinnedProfile(options ConnectOptions, descriptor contract.Descriptor, issuer issuerEndpoints, existing *profile, random io.Reader) (profile, error) {
-	next := profile{Version: 3, Descriptor: descriptor, Issuer: issuer, DelegateExecutable: options.DelegateExecutable, DelegateRoot: options.DelegateRoot, DelegateRootContext: options.DelegateRootContext, DeviceName: options.DeviceName, PrivateCAFile: options.PrivateCAFile}
+	next := profile{Version: profileVersion, Descriptor: descriptor, Issuer: issuer, DelegateExecutable: options.DelegateExecutable, DelegateRoot: options.DelegateRoot, DelegateRootContext: options.DelegateRootContext, DeviceName: options.DeviceName, PrivateCAFile: options.PrivateCAFile}
 	if existing == nil {
-		if next.DeviceName == "" {
-			return profile{}, ErrConfiguration
-		}
-		workspaces, err := initialWorkspaces(options.Workspaces, random)
-		if err != nil {
-			return profile{}, err
-		}
-		next.Workspaces = workspaces
-		return next, nil
+		return newProfileApprovals(next, options, random)
 	}
 	if !reflect.DeepEqual(existing.Descriptor, descriptor) || (issuer != (issuerEndpoints{}) && existing.Issuer != (issuerEndpoints{}) && existing.Issuer != issuer) {
 		return profile{}, ErrTrustChanged
@@ -275,6 +269,10 @@ func pinnedProfile(options ConnectOptions, descriptor contract.Descriptor, issue
 	if !sameProfileSource(options, *existing) {
 		return profile{}, ErrConflict
 	}
+	if options.AccessMode != "" && options.AccessMode != existing.Access.Mode {
+		return profile{}, ErrConflict
+	}
+	next.Access = existing.Access
 	if next.DeviceName == "" {
 		next.DeviceName = existing.DeviceName
 	}
@@ -287,6 +285,23 @@ func pinnedProfile(options ConnectOptions, descriptor contract.Descriptor, issue
 	if options.Workspaces != nil && !sameApprovals(options.Workspaces, existing.Workspaces) {
 		return profile{}, ErrConflict
 	}
+	return next, nil
+}
+
+func newProfileApprovals(next profile, options ConnectOptions, random io.Reader) (profile, error) {
+	mode := options.AccessMode
+	if mode == "" {
+		mode = AccessUnrestricted
+	}
+	next.Access = AccessPolicy{Mode: mode, Revision: 1}
+	if next.DeviceName == "" {
+		return profile{}, ErrConfiguration
+	}
+	workspaces, err := initialWorkspaces(options.Workspaces, random)
+	if err != nil {
+		return profile{}, err
+	}
+	next.Workspaces = workspaces
 	return next, nil
 }
 

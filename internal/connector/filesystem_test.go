@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -8,7 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -26,6 +29,9 @@ func helperFilesystem(flags map[string]string, action string, state helperState)
 	}
 	if request.ExpectedRoot != strings.Repeat("a", 64) {
 		return emitHelperResponse(map[string]any{"schema_version": 1, "command": "filesystem", "failure": map[string]any{"code": "changed", "stage": "root_guard", "retryable": true}}, "")
+	}
+	if request.Scope.Kind == "device" {
+		return helperDeviceFilesystem(request, action)
 	}
 	result := cliFilesystemResult{FilesystemResponse: protocol.FilesystemResponse{SchemaVersion: 1, Operation: action, ObservedAt: time.Now().UTC()}}
 	if action == "scopes" {
@@ -133,5 +139,74 @@ func TestFilesystemRevocationDuringNativeReadWithholdsBytes(t *testing.T) {
 	reply := <-result
 	if reply.Error == nil || len(reply.Body) != 0 {
 		t.Fatal("revoked approval released Native file bytes")
+	}
+}
+
+func helperDeviceFilesystem(request cliFilesystemRequest, action string) int {
+	path, err := domain.DecodeDevicePath(request.Path, request.PathBase64)
+	if err != nil || request.Scope != (filesystemScope{Kind: "device"}) || request.RelativePath != "" || request.RelativePathBase64 != "" {
+		return 93
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 94
+	}
+	if request.ExpectedVersion != "" && request.ExpectedVersion != "native-device-version" {
+		return 95
+	}
+	end := min(request.Offset+int64(request.Limit), int64(len(data)))
+	if request.Limit == 0 {
+		end = int64(len(data))
+	}
+	if request.Offset > end {
+		return 96
+	}
+	result := protocol.FilesystemResponse{SchemaVersion: 2, Operation: action, ObservedAt: time.Now().UTC(), SelectedPathBase64: base64.StdEncoding.EncodeToString([]byte(path)), Read: &protocol.FileRange{DataBase64: base64.StdEncoding.EncodeToString(data[request.Offset:end]), Offset: request.Offset, NextOffset: end, EOF: end == int64(len(data)), Version: "native-device-version"}}
+	if utf8.ValidString(path) {
+		result.SelectedPath = &path
+	}
+	return emitHelperResponse(map[string]any{"schema_version": 1, "command": "filesystem", "filesystem": result}, "")
+}
+
+func TestDeviceFilesystemReadsNeedNoTaskFeaturesRootActivationOrWorkspace(t *testing.T) {
+	f, store, _ := newRoutedFixture(t)
+	store.state.Access = domain.AccessPolicy{Mode: domain.AccessUnrestricted, Revision: 3}
+	store.state.Workspaces = nil
+	f.state.Features = []string{protocol.FeatureNamespaceAdmission, protocol.FeatureNamespaceMutationLease, protocol.WorkspaceFeature, protocol.FeatureDeviceFilesystem}
+	f.writeState()
+	content := bytes.Repeat([]byte{0, 255, 'a', '\n'}, (protocol.MaxFileReadBytes*2)/4+17)
+	path := filepath.Join(t.TempDir(), "requested-\xff.bin")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selection := protocol.FileSelection{Version: 2, ScopeID: protocol.DeviceFilesystemScope, AbsolutePathBase64: base64.StdEncoding.EncodeToString([]byte(path)), AccessRevision: 3}
+	var received []byte
+	version := ""
+	for offset := int64(0); offset < int64(len(content)); {
+		input := protocol.FilesystemRequest{Selection: selection, Offset: offset, Limit: 65536, ExpectedVersion: version}
+		reply := f.adapter.Execute(t.Context(), protocol.Command{Operation: protocol.ReadFile, Root: protocol.WireContextGuard(f.config.Projects[0].RootToken), Body: encoded(t, input)})
+		if reply.Error != nil {
+			t.Fatal("device read required unrelated task capabilities", reply.Error.Code)
+		}
+		var result protocol.FilesystemResponse
+		if protocol.DecodeStrict(reply.Body, &result, protocol.MaxFrameBytes) != nil || result.ValidateFor(protocol.ReadFile, input) != nil || result.SelectedPathBase64 != selection.AbsolutePathBase64 || result.SelectedPath != nil {
+			t.Fatal("device read changed selector or byte path projection")
+		}
+		data, err := base64.StdEncoding.Strict().DecodeString(result.Read.DataBase64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		received = append(received, data...)
+		offset = result.Read.NextOffset
+		version = result.Read.Version
+		if result.Read.EOF != (offset == int64(len(content))) {
+			t.Fatal("device file page lied about EOF")
+		}
+	}
+	if !bytes.Equal(received, content) {
+		t.Fatal("device file transfer lost bytes")
+	}
+	if len(store.pins) != 0 {
+		t.Fatal("device read created workspace pins")
 	}
 }

@@ -19,7 +19,7 @@ func passiveProjectCommand(t *testing.T, f *fixture, operation protocol.Operatio
 		return protocol.Command{Operation: operation, Project: "project-one", Body: encoded(t, protocol.RangeRequest{Task: f.task(), Descriptor: protocol.Descriptor{SHA256: helperHash("accepted result"), Length: int64(len("accepted result"))}, Limit: 65536})}
 	case protocol.Admit, protocol.Continue, protocol.ContextInspect, protocol.ResumeExisting, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.Resolve, protocol.FenceAbsent, protocol.Status, protocol.Collect:
 		return f.command(operation)
-	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.ResolveProject:
 		t.Fatal("project resolution is not a saved task control")
 		return protocol.Command{}
 	default:

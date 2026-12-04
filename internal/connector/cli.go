@@ -88,6 +88,7 @@ type controlOwner struct {
 	cleanupFailed bool
 	cleanupBusy   bool
 	held          permit
+	publication   *publicationGuard
 }
 
 // Adapter owns config generations, CLI permits and unsettled controls. It has
@@ -167,6 +168,7 @@ type invocation struct {
 	config                *configuration
 	startGuard            func(context.Context) (func() error, error)
 	classifyArgumentExit2 bool
+	nativeFeatureProbe    bool
 }
 
 func (a *Adapter) run(ctx context.Context, call invocation) (cliResponse, error) {
@@ -220,6 +222,12 @@ func (a *Adapter) run(ctx context.Context, call invocation) (cliResponse, error)
 }
 
 func decodeCLIOutput(call invocation, data []byte, limit int, waitErr error) (cliResponse, error) {
+	if call.nativeFeatureProbe && len(bytes.TrimSpace(data)) == 0 {
+		var exit *exec.ExitError
+		if errors.As(waitErr, &exit) && exit.ExitCode() == 2 {
+			return cliResponse{}, errIncompatibleNative
+		}
+	}
 	// Native ParseArguments writes usage to stderr and exits 2 before its JSON
 	// response boundary. Only new admission opts into this narrow projection.
 	// No receipt, absence, accepted outcome or execution closure is inferred.
@@ -229,7 +237,7 @@ func decodeCLIOutput(call invocation, data []byte, limit int, waitErr error) (cl
 			return cliResponse{}, errNativeArguments
 		}
 	}
-	response, err := decodeResponse(data, call.command, limit)
+	response, err := decodeResponse(data, call.command, limit, call.config.NativeParity)
 	if err != nil {
 		return cliResponse{}, err
 	}

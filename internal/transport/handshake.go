@@ -8,9 +8,10 @@ import (
 )
 
 func (s *session) readHandshake(ctx context.Context) (protocol.Frame, error) {
-	kind, data, err := s.conn.Read(ctx)
+	kind, data, release, err := s.readFrameBytes(ctx, protocol.MaxFrameBytes)
+	defer release()
 	if err != nil {
-		return protocol.Frame{}, fail(ErrOffline, err)
+		return protocol.Frame{}, frameReadError(err)
 	}
 	if kind != websocket.MessageText {
 		return protocol.Frame{}, fail(ErrProtocol, nil)

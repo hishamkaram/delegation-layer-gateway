@@ -10,6 +10,7 @@ import (
 	"github.com/hishamkaram/delegation-layer-gateway/internal/deviceidentity"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
+	"github.com/hishamkaram/delegation-layer-gateway/internal/selfservice/contract"
 )
 
 // ProfileMigrationPreview contains counts and public Gateway identity only.
@@ -27,6 +28,9 @@ type ProfileMigrationPreview struct {
 type ProfileMigrationOptions struct {
 	ProfileDirectory             string
 	AcceptExecutionPolicyRemoval bool
+	// AdoptUnrestricted deliberately widens the migrated access policy once.
+	// Omission preserves old restricted behavior, even with no approvals.
+	AdoptUnrestricted bool
 }
 
 func (ProfileMigrationOptions) String() string     { return "gateway_profile_migration_options" }
@@ -35,9 +39,34 @@ func (o ProfileMigrationOptions) GoString() string { return o.String() }
 // Obsolete policy bytes are decoded only by explicit migration. They carry no
 // authority and are discarded without interpreting Native execution choices.
 type legacyProfileDocument struct {
-	profile
+	legacyProfileV3
 	Providers  []json.RawMessage       `json:"providers"`
 	Workspaces []legacyWorkspaceRecord `json:"workspaces"`
+}
+
+// Schemas 2/3 did not contain access policy. Keep their exact read contract so
+// an access field cannot be smuggled into an old document during migration.
+type legacyProfileV3 struct {
+	Version             int                 `json:"schema_version"`
+	Issuer              issuerEndpoints     `json:"issuer_endpoints"`
+	Descriptor          contract.Descriptor `json:"descriptor"`
+	DelegateExecutable  string              `json:"delegate_executable"`
+	DelegateRoot        string              `json:"delegate_root"`
+	DelegateRootContext string              `json:"delegate_root_context"`
+	DeviceName          string              `json:"device_name"`
+	PrivateCAFile       string              `json:"private_ca_file,omitempty"`
+	Workspaces          []workspaceRecord   `json:"workspaces"`
+	Pins                []projectRecord     `json:"pins,omitempty"`
+}
+
+func (p legacyProfileV3) upgrade() profile {
+	return profile{
+		Version: profileVersion, Issuer: p.Issuer, Descriptor: p.Descriptor,
+		DelegateExecutable: p.DelegateExecutable, DelegateRoot: p.DelegateRoot,
+		DelegateRootContext: p.DelegateRootContext, DeviceName: p.DeviceName,
+		PrivateCAFile: p.PrivateCAFile, Workspaces: p.Workspaces, Pins: p.Pins,
+		Access: AccessPolicy{Mode: AccessWorkspaces, Revision: 1},
+	}
 }
 
 type legacyWorkspaceRecord struct {
@@ -47,21 +76,26 @@ type legacyWorkspaceRecord struct {
 
 func decodeProfileDocument(data []byte, version int) (profile, ProfileMigrationPreview, error) {
 	var current profile
-	preview := ProfileMigrationPreview{FromVersion: version, ToVersion: 3}
+	preview := ProfileMigrationPreview{FromVersion: version, ToVersion: profileVersion}
 	switch version {
 	case 2:
 		var legacy legacyProfileDocument
 		if protocol.DecodeStrict(data, &legacy, maxProfileBytes) != nil {
 			return current, preview, ErrProfile
 		}
-		current = legacy.profile
-		current.Version = 3
+		current = legacy.upgrade()
 		preview.ExecutionPolicies = 1 + len(legacy.Workspaces)
 		current.Workspaces = make([]workspaceRecord, 0, len(legacy.Workspaces))
 		for _, workspace := range legacy.Workspaces {
 			current.Workspaces = append(current.Workspaces, workspace.workspaceRecord)
 		}
 	case 3:
+		var legacy legacyProfileV3
+		if protocol.DecodeStrict(data, &legacy, maxProfileBytes) != nil {
+			return current, preview, ErrProfile
+		}
+		current = legacy.upgrade()
+	case profileVersion:
 		if protocol.DecodeStrict(data, &current, maxProfileBytes) != nil {
 			return current, preview, ErrProfile
 		}
@@ -81,9 +115,10 @@ func PreviewProfileMigration(ctx context.Context, directory string) (ProfileMigr
 	return migrateProfile(ctx, ProfileMigrationOptions{ProfileDirectory: directory}, false)
 }
 
-// MigrateProfile publishes schema 3 under the profile and existing identity
+// MigrateProfile publishes schema 4 under the profile and existing identity
 // leases. It never changes or reenrolls credentials and never retargets roots.
 // Callers quiesce old writers before invoking this supported offline transition.
+// Old profiles retain workspace restriction unless AdoptUnrestricted is explicit.
 func MigrateProfile(ctx context.Context, options ProfileMigrationOptions) (ProfileMigrationPreview, error) {
 	return migrateProfile(ctx, options, true)
 }
@@ -108,16 +143,45 @@ func migrateProfile(ctx context.Context, options ProfileMigrationOptions, apply 
 	if !apply {
 		return preview, nil
 	}
-	if preview.FromVersion == preview.ToVersion {
-		if syncErr := store.directory.Sync(); syncErr != nil {
-			return preview, failed(ErrPersistence, syncErr)
-		}
-		return preview, nil
-	}
+	return preview, applyProfileMigration(ctx, options, store)
+}
+
+func applyProfileMigration(ctx context.Context, options ProfileMigrationOptions, store *profileStore) error {
+	preview := *store.migration
 	if preview.ExecutionPolicies != 0 && !options.AcceptExecutionPolicyRemoval {
-		return preview, ErrMigrationAcceptanceRequired
+		return ErrMigrationAcceptanceRequired
 	}
-	return preview, publishProfileMigration(ctx, options.ProfileDirectory, store)
+	changed, err := adoptMigrationAccess(store, options.AdoptUnrestricted)
+	if err != nil {
+		return err
+	}
+	if preview.FromVersion == preview.ToVersion && !changed {
+		if syncErr := store.directory.Sync(); syncErr != nil {
+			return failed(ErrPersistence, syncErr)
+		}
+		return nil
+	}
+	if preview.FromVersion == preview.ToVersion {
+		if err = ctx.Err(); err != nil {
+			return failed(ErrPersistence, err)
+		}
+		return store.savePartition(*store.value, true)
+	}
+	return publishProfileMigration(ctx, options.ProfileDirectory, store)
+}
+
+func adoptMigrationAccess(store *profileStore, adopt bool) (bool, error) {
+	if !adopt {
+		return false, nil
+	}
+	policy, changed, err := nextAccessPolicy(store.value.Access, store.value.Access.Revision, AccessUnrestricted)
+	if err != nil || !changed {
+		return changed, err
+	}
+	next := *store.value
+	next.Access = policy
+	store.value = &next
+	return true, nil
 }
 
 func publishProfileMigration(ctx context.Context, directory string, store *profileStore) (result error) {

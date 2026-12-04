@@ -435,7 +435,7 @@ func (c Correlation) Validate() error {
 	if err := c.RequestDigest.Validate(); err != nil {
 		return err
 	}
-	if c.RequestVersion == CompactRequestVersion {
+	if CompactVersion(c.RequestVersion) {
 		binding, err := BuildOriginBinding(c)
 		if err != nil || Hash([]byte(binding)) != c.RequestDigest {
 			return ErrInvalid
@@ -451,7 +451,7 @@ func RequestDigest(c Correlation, r FrozenRequest) (Digest, error) {
 	if err := r.Validate(); err != nil {
 		return Digest{}, err
 	}
-	if c.RequestVersion == CompactRequestVersion {
+	if CompactVersion(c.RequestVersion) {
 		return compactRequestDigest(c, r)
 	}
 	if r.BriefPresent || r.SelectionExplicit || r.Continuation != (ContinuationOverrides{}) {
