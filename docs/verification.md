@@ -59,8 +59,10 @@ The complete A3 gate passed static, package, formatting, vet, configured lint
 and its rejection/tooling fixtures. Its app race package then reached the
 30-minute aggregate watchdog before completing the suite (1,800.385 seconds);
 the reported active case had just started and many parallel cases remained
-paused. Remaining packages are still running. This is a gate failure; its
-cause and required next check are under independent evidence review.
+paused. Its outer controller later ended with exit 143 before a final child
+Wait or complete Make result was recorded. Remaining package outcomes and
+resource closure are unverified. This failed run stays failed; no individual
+hang, host cause or successful cleanup is inferred.
 
 Gateway's affected follow-up race checks passed 27 top-level tests with 75 run
 and pass events in 315.988 seconds. The subsequent header compatibility race
@@ -70,8 +72,34 @@ passed canonical, charset and case-varied JSON cancellation after the one-line
 repair. Unsupported/malformed media types still reject without Native sends or
 retained charges. Configured six-owner scoped lint passed with zero issues in
 18.509 seconds. These focused results do not replace the complete Gateway gate.
-All 122 SDK inputs consumed by Native still match the immutable S3 archive;
-Gateway's two additional SDK test files do not require a different Native pin.
+At that checkpoint, all 122 SDK inputs consumed by Native matched the immutable
+S3 archive. Gateway's two additional SDK test files did not require a different
+Native pin. The later formatter-only S4 change is recorded separately below.
+
+Native A4 `915b8f93cd211ab854e1417124da34f1258e11b6` consumes archived SDK S4
+`2d5ee9714f6e7d2dc10c0a75e60e1d880d5b1b12` through ordinary module version
+`v0.3.1-0.20261205010638-2d5ee9714f6e`, without a replacement. All 122 downloaded
+consumed inputs matched. S4 adds exactly one LF to the legacy wire types; the
+other 121 inputs are unchanged. This corrected the formatter failure in the G5
+Gateway gate, which had passed 484 Python tests in 130.587 seconds and Ruff
+before stopping without reaching Go runtime tests.
+
+A4 also completes the Darwin test's explicit scope cases and teaches the strict
+acceptance reader the valid persisted device-path feature and its prerequisite.
+The reader's nine-method file-backed regression module failed before the repair
+and passed afterward; scoped Ruff and ty passed. Configured Darwin/arm64 lint
+and test cross-compilation passed on Linux; the binary was never executed.
+Independent Sol source review confirmed both repairs. The new
+[Native CI run](https://github.com/hishamkaram/delegation-layer/actions/runs/47459712472)
+was submitted with distribution build/install disabled; submission is not a pass.
+
+The separate Opus evidence challenge found stale inputs in the earlier ten-leaf
+Native deadline run. The independent auditor confirmed seven changed recorded
+inputs, including observation/error code and the test. That historical pass
+does not prove all final cases. The later records covered refresh deadline and
+valid-present-root replacement; eight other deadline leaves had no final-source
+execution proof. A fresh complete A4/S4 deadline-family run is now pending.
+Original reports, failed runs and the separate corrigendum remain retained.
 
 The earlier Native-access proof record that hashed an installed executable is
 invalid process evidence and excluded from compatibility/acceptance. Its
@@ -118,7 +146,11 @@ parity controller parsed stdout from an enrollment command that writes its token
 to a file. The retained attempt count is zero. Its cleanup also reported an
 unconfirmed Native root/process disposition; those paths remain retained while
 the cause and supported cleanup are investigated. This attempt is not a parity
-pass, and controller repair plus independent review precede another run.
+pass. The controller repair has passed focused tests and independent review.
+The A4 reader repair now accepts this valid empty root. A separate supported
+cleanup attempt retained the selected owner/daemon evidence but did not prove
+complete retirement. The original process Wait remains unconfirmed, and the
+old paths are retained. The repaired paired journey remains unverified.
 
 This journey does not prove Codex unrestricted execution, provider interaction
 or continuation, installation defaults, native macOS, distinct networks, or
