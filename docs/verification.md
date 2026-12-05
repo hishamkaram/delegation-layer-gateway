@@ -9,7 +9,8 @@ finite/unlimited execution-budget contract. Bounded workers own Native access,
 Native observation/read APIs, SDK/connector/transport and Gateway presentation;
 Root integrates exact source manifests and owns the two-PR delivery.
 
-Current evidence is development-candidate evidence, not final paired-head proof:
+The initial development checkpoint recorded the evidence below. Later corrections
+and current limits follow; none of these records alone is final paired-head proof:
 
 - The selected compiler and compiler tool report Go 1.27.4 with matching explicit
   `GOROOT` and `GOTOOLCHAIN=local`. Pinned repository tool guards passed.
@@ -91,14 +92,19 @@ and passed afterward; scoped Ruff and ty passed. Configured Darwin/arm64 lint
 and test cross-compilation passed on Linux; the binary was never executed.
 Independent Sol source review confirmed both repairs. The new
 [Native CI run](https://github.com/hishamkaram/delegation-layer/actions/runs/47459712472)
-was submitted with distribution build/install disabled; submission is not a pass.
+completed with distribution build/install disabled. Linux passed; macOS failed
+four byte-name fixture assumptions. A5 repaired those tests while retaining actual
+byte-name positives on capable filesystems and mandatory Unicode positives.
 
 The separate Opus evidence challenge found stale inputs in the earlier ten-leaf
 Native deadline run. The independent auditor confirmed seven changed recorded
 inputs, including observation/error code and the test. That historical pass
 does not prove all final cases. The later records covered refresh deadline and
 valid-present-root replacement; eight other deadline leaves had no final-source
-execution proof. A fresh complete A4/S4 deadline-family run is now pending.
+execution proof. The fresh complete A4/S4 deadline-family race then passed in
+365.772 seconds: both root and attributed families, all ten deadline partitions
+and both valid-present-root replacement leaves, with zero skips. The independent
+auditor confirmed this closes that stale-input gap at its recorded source.
 Original reports, failed runs and the separate corrigendum remain retained.
 
 The earlier Native-access proof record that hashed an installed executable is
@@ -106,12 +112,58 @@ invalid process evidence and excluded from compatibility/acceptance. Its
 replacement uses path/version metadata, native generated schema and schema-file
 hashes. No installed executable-content digest is an acceptance requirement.
 
-**Unverified:** exact final-head `make check` in both repositories, paired actual
-process flow, final independent Sol/Opus/security/concurrency reviews, the separate
-test-with-evidence audit and Opus challenge. Those gates are still pending.
-Installed-provider execution, native macOS, distinct networks and actual
-ChatGPT/Claude Cloud acceptance are separate remaining evidence categories;
-historical runs below cannot validate these changed contracts.
+### December 5 correction and source checkpoint
+
+Native A7 `343dc001795ed20780a5cf630b98fc40905ddc3f` consumes immutable SDK S5
+`e669d48b032f205fe5659ac87c427444ce54f3e1` through ordinary module version
+`v0.3.1-0.20261205021404-e669d48b032f`, without a replacement. The 122
+consumed inputs comprise 119 package inputs and three module/toolchain metadata
+files. All match the downloaded normal module and the immutable SDK archive.
+S5 preserves ten fixed Native filesystem failure stages that the connector had
+previously removed; unknown/private stage strings still redact.
+
+The earlier [A6 CI](https://github.com/hishamkaram/delegation-layer/actions/runs/47467366109)
+passed the complete Linux gate and Linux acceptance. Its macOS core gate failed
+one further byte-CWD test at `mkdir` with `EILSEQ`, before the product read.
+A7 adds a mandatory Unicode public-read case and keeps the accepted-byte case;
+only actual OS refusal takes a separately checked Native refusal path. No test
+is skipped by OS name. A7 also fixes the result CLI parser's zero-length dummy
+descriptor, which rejected every `task-read result` before descriptor I/O. The
+actual caller descriptor, committed outcome, root guard, digest and range checks
+remain authoritative at the existing I/O/read boundary.
+
+Gateway G11 `76684a774fd7d154865e910b5cb479144f9df9f5` adds two MCP output-schema
+corrections and their regression protection. Filesystem entries keep their closed
+legacy-relative and device-absolute variants, including a historical empty legacy
+key. Native byte ranges use Go's base64 string or null encoding instead of an
+inferred JSON array. Neither correction changes the Native/SDK wire contract.
+The causal empty-log TLS/official-SDK regression failed at output validation on
+the old production and passed with the correction using the same test source.
+The expanded final race partitions passed nine top-level tests, 28 run/pass events
+and 25 leaves without skips; configured MCP lint passed with zero issues.
+These are fixture contract results, not full-process or installed-provider proof.
+
+Independent Sol and security/concurrency correction reviews found no additional
+confirmed defect in that scoped Gateway/parser delta. Opus independently confirmed
+the two A6 defects at its A6 snapshot; subsequent Sol review confirmed their
+source repairs. The separate test-with-evidence audit accepted the byte-schema
+records and their limits. Its complete original reports are retained unchanged
+for the separate Opus evidence challenge. Final integrated reviews and current
+full gates remain required; no review is inferred from a runtime pass.
+
+The [A7 CI](https://github.com/hishamkaram/delegation-layer/actions/runs/47475865945)
+was submitted with distribution build/install disabled. Its result and the final
+Gateway exact-head gate remain pending at this checkpoint. The failed historical
+aggregates and CI runs remain failed even where individual completed checks have
+valid source-matched reuse.
+
+**Unverified:** final exact-head engineering gates, final integrated review and
+Opus evidence challenge; installed unrestricted-provider execution, provider
+interaction/continuation, a full native macOS parity journey, fresh-install
+defaults, distinct networks and actual ChatGPT/Claude Cloud acceptance. Native
+accepted-outcome plus failed Native current-refresh context through the full
+SDK/WSS/MCP path remains distinct from the tested Gateway disconnect below.
+Historical runs cannot validate these changed contracts.
 
 ### Local parity process acceptance
 
@@ -134,6 +186,8 @@ python3 scripts/e2e_native_parity.py --run-native \
 
 The opt-in journey plans exactly two zero-paid, read-only Pi fixture executions:
 one local task and one Gateway-attributed task, each with a 30-second budget.
+Use a short private parent under the home directory: the Native state root must
+remain outside the provider-writable OS temp tree.
 It checks unrestricted file selection, byte paths, full range reads through EOF,
 local and attributed task reads, current facts, repeated confirmation without
 resending, disconnect observations and revocation. An unsupported omitted
@@ -148,9 +202,39 @@ unconfirmed Native root/process disposition; those paths remain retained while
 the cause and supported cleanup are investigated. This attempt is not a parity
 pass. The controller repair has passed focused tests and independent review.
 The A4 reader repair now accepts this valid empty root. A separate supported
-cleanup attempt retained the selected owner/daemon evidence but did not prove
-complete retirement. The original process Wait remains unconfirmed, and the
-old paths are retained. The repaired paired journey remains unverified.
+cleanup attempt retained the selected owner/daemon evidence. A subsequent passive
+exact-owner observation confirmed retirement and released its capture pin; it
+could not recover the original process Wait. That missing original Wait remains
+unconfirmed and the old paths remain retained. No PID adoption or path deletion
+was used.
+
+The second and third attempts failed before provider execution, first on a
+missing required scope selector and then on the filesystem MCP output schema.
+The fourth passed filesystem parity but Native correctly refused the test root's
+placement under the provider-writable temp tree. Those attempts reported cleanup
+confirmed and zero provider executions. The fifth used the corrected home-based
+parent: both planned tasks committed and closed, but the overall journey failed
+at the empty-stderr MCP byte schema. Its two tasks were never replayed.
+
+The sixth fresh journey passed in **67.165 seconds** using the G11 driver and
+source-matched owned Gateway/Native A7 candidate binaries with ordinary SDK S5.
+The final test-only extraction changes no compiled production input. Exactly two
+new read-only Pi executions ran, with no concurrent or over-limit attempts; four
+synthetic executions ran across the fifth and sixth fixtures in total. The run
+verified 262,937 file bytes through EOF, symlink/hidden/byte paths and CWD,
+changed-version and stale-access refusal, local task history through EOF,
+Gateway-attributed Native result bytes and empty EOF, log bytes, dated Native
+facts and repeated confirmation without another send. Pi's unsupported omitted
+unrestricted execution permission returned `unsupported_permission` without a
+provider launch; cleanup retained and resolved that original operation identity.
+Pi interaction explicitly returned `interaction_unavailable`.
+
+After an owned connector stop and Wait, status returned `device_offline` with
+the same authorized dated Native facts and their observation time. Revocation
+then returned `not_found` with no historical snapshot. Both actual tasks have
+successful canonical worker Wait and empty execution scopes; the journey and
+its owned-process cleanup completed successfully. Evidence paths remain retained.
+This is one local Linux fixture journey, not an installed-provider or cloud pass.
 
 This journey does not prove Codex unrestricted execution, provider interaction
 or continuation, installation defaults, native macOS, distinct networks, or

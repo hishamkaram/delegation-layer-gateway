@@ -23,8 +23,13 @@ new device paths or read/control contracts. No task timeout, connection closure
 or missing evidence may be counted as success or Native lifetime closure.
 
 The [verification record](verification.md#december-4-native-parity-implementation-checkpoint)
-tracks immutable SDK S4 / Native A4 linkage, failed full gates, bounded
-checks and the remaining repair/review work. Deployment and paid/live
+tracks immutable SDK S5 / Native A7 linkage, failed historical gates and the
+successful 67.165-second local Linux parity journey. That journey verified full
+reads, both task closures, explicit offline errors with dated context, and
+revocation; it used two zero-paid read-only Pi fixture tasks. Final exact-head
+gates, integrated reviews and the separate Opus evidence challenge remain
+pending. Installed unrestricted-provider, interaction/continuation, native macOS
+journey and Cloud/network proof remain separate. Deployment and paid/live
 acceptance require the exact authorized environment and budget.
 
 ## Gateway 0.3.0 and Delegate 0.10.0 — 29 November 2026
