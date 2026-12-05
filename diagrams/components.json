@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:hishamkaram/delegation-layer-gateway.git",
-      "revision": "751a59e24f17e3afbe2c2a3394557b822a03a4bf",
+      "revision": "32551c3c41396bb5bac600c68b465690f5ced15a",
       "link_mode": "local-only"
     }
   },
@@ -107,8 +107,8 @@
         },
         {
           "path": "internal/server/new.go",
-          "line": 143,
-          "end_line": 159
+          "line": 162,
+          "end_line": 201
         },
         {
           "path": "internal/tlsconfig/tls.go",
@@ -169,8 +169,8 @@
         },
         {
           "path": "internal/connector/native_reads.go",
-          "line": 54,
-          "end_line": 68
+          "line": 78,
+          "end_line": 111
         },
         {
           "path": "internal/connector/metadata_output.go",
@@ -194,19 +194,19 @@
       ],
       "sources": [
         {
-          "path": "internal/protocol/native_options.go",
-          "line": 34,
-          "end_line": 55
+          "path": "internal/domain/native_options.go",
+          "line": 8,
+          "end_line": 38
         },
         {
           "path": "internal/connector/command.go",
-          "line": 270,
-          "end_line": 286
+          "line": 329,
+          "end_line": 366
         },
         {
           "path": "internal/connector/native_reads.go",
-          "line": 70,
-          "end_line": 94
+          "line": 145,
+          "end_line": 177
         }
       ]
     },
@@ -225,19 +225,19 @@
       ],
       "sources": [
         {
-          "path": "internal/connector/inventory.go",
-          "line": 27,
-          "end_line": 49
+          "path": "internal/domain/native_read_types.go",
+          "line": 773,
+          "end_line": 792
         },
         {
           "path": "internal/gateway/observation.go",
-          "line": 52,
-          "end_line": 65
+          "line": 59,
+          "end_line": 72
         },
         {
           "path": "internal/gateway/observation.go",
-          "line": 93,
-          "end_line": 99
+          "line": 77,
+          "end_line": 115
         }
       ]
     },
@@ -318,19 +318,19 @@
       ],
       "sources": [
         {
-          "path": "internal/connector/inventory.go",
-          "line": 27,
-          "end_line": 49
+          "path": "internal/domain/native_read_types.go",
+          "line": 773,
+          "end_line": 792
         },
         {
           "path": "internal/gateway/observation.go",
-          "line": 52,
-          "end_line": 65
+          "line": 59,
+          "end_line": 72
         },
         {
           "path": "internal/gateway/observation.go",
-          "line": 93,
-          "end_line": 99
+          "line": 77,
+          "end_line": 115
         }
       ]
     },
@@ -360,8 +360,8 @@
         },
         {
           "path": "deviceclient/access.go",
-          "line": 76,
-          "end_line": 118
+          "line": 84,
+          "end_line": 126
         }
       ]
     },
@@ -391,8 +391,8 @@
         },
         {
           "path": "deviceclient/access.go",
-          "line": 76,
-          "end_line": 118
+          "line": 84,
+          "end_line": 126
         }
       ]
     }
@@ -518,7 +518,7 @@
       "items": [
         "Gateway Registry owns immutable device ownership, current owner scopes/grants, request correlations, execution reservations and durable CLI-routing permits. Native task outcomes and local filesystem access policy have separate owners.",
         "Native owns its service host. The public Gateway deviceclient SDK embeds the connector runtime and joins Serve before releasing identity. Expected SDK shutdown requires qualified Serve cancellation and clean Close; it proves neither task closure nor a successful connection.",
-        "The local profile alone owns filesystem/cwd access mode and revision, workspace approvals, credentials and legacy pins. New setup defaults to unrestricted account filesystem/cwd access; workspaces are an explicit restriction. Migration preserves existing restrictions unless unrestricted adoption is explicitly requested. Access mode does not select provider execution permission."
+        "The local profile owns filesystem/cwd access mode and revision, workspace approvals, credentials and legacy pins. New setup defaults to unrestricted account filesystem/cwd access; workspaces are an explicit restriction. Migration preserves existing restrictions unless unrestricted adoption is explicitly requested. Access mode does not select provider execution permission."
       ]
     },
     {
@@ -526,8 +526,9 @@
       "title": "Enrollment and transport",
       "items": [
         "Optional device_login exposes a public descriptor plus authenticated self-enrollment and owner revocation. Verified device:enroll and live owner policy gate enrollment; replacement also requires device:manage and exact prior generation. OAuth/headless or private-token flows preserve CSR/request identity.",
-        "Public HTTPS OAuth/JWKS and device mTLS WSS retain separate trust roles. Negotiated legacy versions preserve historical contracts; wire v3 adds the typed read and device-path families. Native public-contract version remains 1. Devices initiate WSS; Gateway sees plaintext. Socket/transport closure does not prove Native task closure.",
-        "Verified token scopes intersect current owner policy or legacy grants. Current profile access revision, root, credential and connection are rechecked before Start and output release. Revocation denies later authority without canceling already transmitted Native work. A shared account is the trust boundary; routing restrictions are not an OS sandbox."
+        "Public HTTPS OAuth/JWKS and device mTLS WSS retain separate trust roles. Native public-contract version 1 and CLI schema_version:1 are independent of WSS negotiation. Bootstrap/legacy compatibility does not enable WSS v3 typed-read/device-path families. Devices initiate WSS; Gateway sees plaintext. Socket closure does not prove Native task closure.",
+        "Verified token scopes intersect current owner policy or legacy grants. Current profile access revision, root, credential and connection are rechecked before Start and output release. Revocation denies later authority without canceling already transmitted Native work. A shared account is the trust boundary; routing restrictions are not an OS sandbox.",
+        "WSS v3 permits only closed typed-read replies up to 4 MiB inside 8 MiB encoded frames; requests and protected mutations retain their smaller bounds. Header acquisition precedes the finite assembly deadline, with separate bounded ingress and queued-response capacity (internal/protocol/read_response.go; internal/transport/receive_buffer.go). These are transport bounds, not heap or task limits."
       ]
     },
     {
@@ -546,25 +547,25 @@
       "items": [
         "Full prior-fleet coverage precedes every routed CLI. Census/ACK or explicit out-of-band prior-CLI join attestation binds current credential, process boot and exact generation; neither supplies task closure.",
         "Routing permits remain through actual Wait/output cleanup. Only closed older routing rows compact; active controls and uncertain execution reservations remain held. Execution release requires canonical closure, exact confirmed stop or permanent refusal.",
-        "Restore persists barriers before canonical inventory, mapping/drain and guarded reopen. Compact immutable Origin binding restores existing-task correlations and permanent refusal tombstones; malformed or wrong-owner bindings reject the whole page. Requested options remain only in the retained request body. Body disposal permits historical controls and existing-only recovery, never fresh admission. Recovery-only cannot admit/resume/reopen; owned-root initialization cannot bypass active fleet restore."
+        "Restore persists barriers before canonical inventory, mapping/drain and guarded reopen. Compact immutable Origin binding restores existing-task correlations and permanent refusal tombstones; malformed or wrong-owner bindings reject the whole page. Requested options remain only in the retained request body. Body disposal permits historical controls and existing-only recovery under current authority, never fresh admission. Recovery-only credentials cannot admit/resume/reopen; owned-root initialization cannot bypass active fleet restore."
       ]
     },
     {
       "dot": "slate",
       "title": "Source and acceptance scope",
       "items": [
-        "External Native nodes cite Gateway consumer contracts, not Native implementation. Root must supply a genuine integrated source checkpoint before repository-backed rendering. Each read/control family negotiates required features. Current task facts, control failures, dated caches and transport observations remain distinct; Native alone owns lifecycle and accepted outcomes.",
-        "This candidate is not release-ready. The dated Linux actual-process filesystem and compact-dispatch fixture proofs do not establish installed-provider continuation, native macOS, physical-network, Cloud-client or seven-day usability acceptance. Later protected-message sizing changes are outside that process checkpoint. Complete engineering gates and final independent review remain pending; docs/verification.md owns evidence."
+        "Source checkpoint 32551c3c41396bb5bac600c68b465690f5ced15a backs Gateway responsibilities and consumer contracts. External Native nodes do not cite or prove Native implementation. Each read/control family negotiates required features. Current task facts, control failures, dated caches and transport observations remain distinct; Native alone owns lifecycle and accepted outcomes.",
+        "This candidate is not release-ready. Installed-provider continuation, native macOS, physical-network, Cloud-client and seven-day usability acceptance require separate evidence. Engineering gates, independent review and live acceptance require their own recorded proof; diagram validation proves none of them. docs/verification.md owns commands, results and limits."
       ]
     },
     {
       "dot": "emerald",
       "title": "Complete read journeys without lifecycle mutation",
       "items": [
-        "Attributed current status invokes Native observation-only status. Queue state is separate from historical provider activity; accepted publication is separate from canonical closure. A control error never fabricates a task failure or completion.",
-        "Root-guarded local task list/show/status/events/log/result and typed catalog reads expose local data without forged Gateway Origin or mutation authority. Catalog wrappers use Native owners for context, workspaces/checkpoints, Teams and schedules/history/health.",
-        "Pages retain exclusive cursors, exact byte offsets and integrity metadata. Continue until EOF; task-history completeness additionally requires complete indexing. Gateway and connector recheck current authorization/source before each unreleased page (internal/gateway/workspaces/native_reads.go; internal/gateway/workspaces/metadata.go:18–71).",
-        "Native alone validates/defaults requested execution options, holds directory custody, admits/launches/supervises provider turns and commits accepted outcomes. No profile access setting, Gateway cache or routing permit can replace that authority."
+        "Attributed current status invokes Native observation-only status. Queue state is separate from historical provider activity; accepted publication is separate from canonical closure. Provider-scope closure can precede accepted publication while the full worker still awaits Wait. A refresh error never fabricates task failure or completion.",
+        "Root-guarded task list/show/status/events/log/result and typed catalog reads expose local data without forged Gateway Origin or mutation authority. History can contain attributed rows: Gateway checks every known operation before releasing the entire page; any denial rejects the page. Catalog wrappers use Native owners for context, workspaces/checkpoints, Teams and schedules/history/health.",
+        "Pages retain exclusive cursors, exact byte offsets and integrity metadata. Continue until EOF; task-history completeness additionally requires complete indexing. Gateway and connector recheck current authorization/source before each unreleased page (internal/gateway/workspaces/native_reads.go:11–40; internal/gateway/workspaces/metadata.go:118–155).",
+        "A failed current refresh may carry dated, independently accepted Native outcome facts only with a validated immutable error source and current output authority. Caller cancellation, expired total authority, changed root or unresolved cleanup cannot authorize that context (internal/gateway/native_error_context.go; internal/mcpadapter/native_error_context.go). Native alone owns admission, provider supervision and accepted outcomes."
       ]
     }
   ]

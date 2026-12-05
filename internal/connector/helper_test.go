@@ -56,6 +56,7 @@ type (
 		CancelRootFault           string
 		ProjectToken              string
 		FrozenWorkspaceToken      string
+		FrozenDevicePath          bool
 		FrozenRelativePath        string
 		AutomaticDirectory        string
 		FilesystemFailure         string
@@ -710,6 +711,9 @@ func helperAttachWorkspace(flags map[string]string, target map[string]any) {
 func helperAttachFrozenWorkspace(flags map[string]string, state helperState, target map[string]any) {
 	if flags["include-workspace-constraint"] != "true" && flags["expected-workspace"] == "" {
 		return
+	}
+	if state.FrozenDevicePath {
+		target["device_path"] = map[string]int{"version": 1}
 	}
 	if state.FrozenWorkspaceToken != "" && flags["expected-workspace"] == "" && (flags["expected-origin"] != "" || flags["origin"] != "") {
 		target["workspace_constraint"] = map[string]string{"token": state.FrozenWorkspaceToken, "relative_project": state.FrozenRelativePath}

@@ -1,13 +1,10 @@
 # Remote Delegate candidate diagrams
 
 The editable sources describe Gateway source checkpoint
-`751a59e24f17e3afbe2c2a3394557b822a03a4bf`. The maintained renderer regenerated
-both HTML/SVG artifacts and passed normal validation, delivery, artifact and
-browser gates with current provenance, plus canonical SVG export, XML and
-whitespace checks. Actual visual review covered 14 fresh images, including both
-HTML themes at two sizes, the scrolled workflow and both SVG themes. The fixed
-navigation dock overlaps part of the workflow's last row in the initial viewport;
-scrolling reveals it fully. The review's exact scope and limits are recorded below.
+`32551c3c41396bb5bac600c68b465690f5ced15a`. The maintained renderer regenerates
+HTML and canonical dual-theme Auto SVG exports from these sources. The
+hash-bound validation and visual-review records below describe the exact
+artifact checks and image inspection; they do not prove runtime acceptance.
 
 Every node has at most three Gateway source ranges. External Native nodes cite
 Gateway's consumer contracts, never Native implementation at Gateway HEAD.
@@ -19,7 +16,7 @@ source links. Root owns the checkpoint, regenerated artifacts and final review.
 | Gateway, local profile and Native execution owners | [JSON](components.json) | [HTML](components.html) | [SVG](components.svg) |
 | Browse, immutable preparation and task safety | [JSON](operation-safety.json) | [HTML](operation-safety.html) | [SVG](operation-safety.svg) |
 
-Gateway schema 10 owns immutable device ownership, current access policy,
+Gateway schema 10 owns immutable device ownership, current owner scope/grant policy,
 request correlations, execution reservations and durable CLI-routing permits.
 Explicit migration removes obsolete duplicate execution ceilings while
 preserving frozen historical operation bytes. The local profile owns access mode/revision, workspace approvals, credentials
@@ -82,7 +79,13 @@ reporting done. Operator OAuth/headless login, private browserless tokens and
 local service controls belong in [Native connect](../docs/native-connect.md).
 
 Separate public HTTPS OAuth/JWKS and device mTLS WSS listeners retain their trust
-roles; devices connect outbound. Current token scopes intersect owner policy or
+roles; devices connect outbound. Native public-contract version 1 and CLI
+`schema_version: 1` remain separate from WSS negotiation. Bootstrap/legacy
+compatibility does not enable WSS v3 typed-read and device-path families. WSS v3
+permits only closed typed-read replies up to 4 MiB inside 8 MiB encoded frames;
+requests and protected mutations retain their smaller bounds. Header acquisition
+precedes the finite assembly deadline, with separate bounded ingress and queued
+capacity. Response serialization has separate accounting; none is a heap bound. Current token scopes intersect owner policy or
 legacy grants. Workspace and automatic temp scopes are routing boundaries in one
 trusted account, never an OS sandbox. Missing required executable capabilities
 fail explicitly. Native implementation and installed-provider behavior need
@@ -92,7 +95,15 @@ Full prior-fleet coverage precedes routed CLI controls. Census/ACK and frozen
 prior-CLI join attestations never prove task closure. Routing permits stay held
 through actual Wait and cleanup. Canonical closure, exact confirmed stop or
 permanent refusal can release execution reservations; accepted result bytes,
-timeout, socket closure and routing completion cannot. Restore retains barrier,
+timeout, socket closure and routing completion cannot. Provider-scope closure
+can precede accepted publication while the full worker still awaits Wait. A
+failed current refresh can carry dated accepted facts only with a matching
+immutable Native error source and current final authority. Caller cancellation,
+expired total authority, changed root or unresolved cleanup cannot authorize
+that context. Each history/event/log/result page rechecks current authority;
+known attributed history rows retain their original operation authorization,
+and any denial rejects the entire page. EOF does not mean complete task history
+while Native indexing remains incomplete. Restore retains barrier,
 canonical inventory, mapping/drain and guarded reopen ordering. Recovery-only
 credentials cannot admit, resume or reopen. Scoped owned-root initialization
 does not bypass active fleet restore or acquire general administration authority.
@@ -102,8 +113,9 @@ filesystem and compact-dispatch literal-provider fixture proofs passed; later
 protected-message sizing changes are outside that process checkpoint.
 Installed-provider continuation, native macOS/original device states, physical
 networks, actual Cloud clients and seven elapsed days of refresh/idle return
-remain unverified. Complete engineering gates and final independent review are
-pending. Historical MVP acceptance stays scoped to its original revisions. The
+require separate evidence. Engineering gates, independent review and live
+acceptance require their own recorded proof; diagram validation proves none of
+them. Historical MVP acceptance stays scoped to its original revisions. The
 [verification ledger](../docs/verification.md),
 [architecture guide](../docs/architecture.md) and
 [release assessment](../docs/release-assessment.md) own these distinctions.
@@ -148,27 +160,36 @@ The renderer source pin owns that provenance.
 
 The [validation summary](validation.json) binds the current source/HTML hashes
 and successful normal renderer/browser gates. [SVG receipts](svg-exports.json)
-bind each canonical export to its current HTML. The
-[visual-review record](visual-review.json) binds this actual image inspection to
-checkpoint `751a59e24f17e3afbe2c2a3394557b822a03a4bf` and the current
-source/HTML/SVG hashes.
+bind each production canonical Auto export to its HTML. The
+[visual-review record](visual-review.json) binds the actual image inspection to
+checkpoint `32551c3c41396bb5bac600c68b465690f5ced15a` and current
+source/HTML/SVG hashes. Every prior semantic citation was read at G2; the updated
+55 nodes carry 128 checked source ranges.
 
-Fourteen images were inspected: each HTML figure at 1440×900 and 2048×1320 in
-light and dark themes, the workflow scrolled 420px at 1440×900 in both themes,
-and each standalone SVG at 1600×1200 under both emulated themes. Updated labels
-and routes were readable in those figure areas, without observed label clipping
-or route-through-node collision. The workflow's fixed navigation dock obscures
-part of the final row in the initial viewport; the scrolled captures show that
-row and legend fully. Both SVG figures show all nodes and routes without the dock.
+All 36 recorded images were inspected in Chrome on Linux. Each HTML figure was
+reviewed at 1440×900 and 2048×1320 in light and dark themes. Overlapping
+2048×1320 page captures cover all nodes, relationships, every supporting card
+and the node indexes. The workflow needs page scrolling: its fixed navigation
+dock overlaps part of the restore row in the initial views; scrolled captures
+expose that row, the full routing row and legend. No label clipping or
+route-through-node collision was observed in the complete reviewed figure areas.
 
-Supporting cards were only partly visible and were not fully reviewed. The
-interactive source explorer was not visually inspected. SVG omits the HTML
-title, cards and source explorer. This review covers only the listed images,
-Chrome, sizes and themes; it is not an accessibility audit, other-platform
-proof or runtime acceptance.
+The source explorer was inspected in both themes for six selected passports:
+`gateway`, `storeA`, `profileA`, `read-errors`, `read-facts` and `startguard`.
+Their source paths and ranges were visible; this does not cover every node
+passport or viewer interaction state. The long repository badge is abbreviated;
+the full checkpoint remains in the source data and supporting card.
 
-Keep JSON, HTML, SVG and byte-bound summaries together. Diagram JSON, HTML, SVG
-and generated render/export receipts stayed unchanged during this visual review.
-Raw captures and browser receipts remain private ignored evidence. Root owns
-final integrated docs/check gates; diagram validation does not make the
-candidate release-ready.
+Both standalone Auto SVG figures were reviewed at 1600px wide under emulated
+light and dark themes. One 1100px-high capture covers the component figure; two
+overlapping captures cover the complete 1324px workflow figure, including every
+row and legend. The maintained SVGs are the production canonical exports, not
+viewport screenshots. SVG omits the HTML title, cards and source explorer.
+
+The review covers only those images, sizes, themes and Chrome on Linux. It is
+not an accessibility audit, other-platform proof or runtime acceptance. Keep
+JSON, HTML, SVG and byte-bound summaries together. Source JSON, HTML, SVG and
+render/export receipts stayed unchanged during visual inspection. Raw captures,
+metrics, failed authoring receipts and command records remain private ignored
+evidence. Root owns final integrated docs/check gates; diagram validation and
+visual review do not make the candidate release-ready.

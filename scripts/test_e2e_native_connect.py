@@ -145,6 +145,9 @@ class CompactPreparationControllerTests(unittest.TestCase):
                     mock.Mock(),
                 )
                 self.assertEqual(harness.summary["max_task_budget_seconds"], maximum)
+                self.assertEqual(
+                    harness.summary["preparation_contract"], "compact_v5_scope_relative"
+                )
 
     def receipt_case(self, unlimited):
         harness, root = self.controller(True, unlimited_cases=True)
@@ -161,9 +164,11 @@ class CompactPreparationControllerTests(unittest.TestCase):
         brief_sha = hashlib.sha256(brief.encode()).hexdigest()
         binding = json.dumps(
             {
-                "v": 4,
+                "v": 5,
                 "kind": "dispatch",
                 "gateway": harness.gateway_id,
+                "generation": "fixture-generation",
+                "principal": "fixture-principal",
                 "device": root.device,
                 "operation": prepared["operation_id"],
                 "task": prepared["task_id"],
@@ -173,9 +178,17 @@ class CompactPreparationControllerTests(unittest.TestCase):
                     "project": guard(project_token),
                 },
                 "route": {
-                    **request["selection"],
+                    "version": 2,
                     "request_id": request["request_id"],
-                    "input_format": "dispatch-v1",
+                    "input_format": "dispatch-v2",
+                    # Frozen independently from domain.DispatchInputDigestV2's
+                    # literal ASCII fixture preimage, not the driver checker.
+                    "input_sha256": (
+                        "71e4a0e8cf23068f021c752eeaa2a750984af28f5919372adabb08c6803c7e39"
+                        if unlimited
+                        else "e9e504ac58cadf48971dd2e1c5d82cf348aa2278131659d92ce5efc7f7ce183a"
+                    ),
+                    "selection": dict(request["selection"]),
                     "workspace_guard": guard(workspace_token),
                 },
                 "brief": {"present": True, "sha256": brief_sha},
@@ -197,11 +210,90 @@ class CompactPreparationControllerTests(unittest.TestCase):
             "spec_sha256": "a" * 64,
             "execution_options": {
                 "provider": "pi:json",
+                "permission": "read-only",
+                "permission_intent": {"policy": "gateway-v2", "requested": "read-only"},
                 "budget_nanoseconds": 0 if unlimited else 30_000_000_000,
                 "budget_unlimited": unlimited,
             },
         }
         return harness, root, prepared, receipt
+
+    def changed_binding(self, receipt, path, value):
+        changed = copy.deepcopy(receipt)
+        binding = json.loads(changed["origin"]["binding"])
+        target = binding
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        encoded = json.dumps(binding)
+        changed["origin"]["binding"] = encoded
+        changed["origin"]["gateway_request_sha256"] = hashlib.sha256(
+            encoded.encode()
+        ).hexdigest()
+        return changed
+
+    def test_fresh_v5_receipt_validates_every_identity_and_commitment(self):
+        harness, root, prepared, receipt = self.receipt_case(False)
+        harness.check_compact_receipt(root, prepared, receipt)
+        for path, value in (
+            (("kind",), "continuation"),
+            (("gateway",), "other-gateway"),
+            (("device",), "other-device"),
+            (("operation",), "other-operation"),
+            (("task",), "b" * 32),
+            (("project_alias",), "other-project"),
+            (("route", "version"), 1),
+            (("route", "request_id"), "c" * 32),
+            (("route", "input_format"), "dispatch-v1"),
+            (("route", "input_sha256"), "0" * 64),
+            (("route", "selection", "scope_id"), "other-scope"),
+            (("route", "selection", "relative_path"), "other-cwd"),
+            (("route", "workspace_guard"), "ctx1_" + "0" * 64),
+            (("context", "root"), "ctx1_" + "0" * 64),
+            (("context", "project"), "ctx1_" + "0" * 64),
+            (("brief", "present"), False),
+            (("brief", "sha256"), "0" * 64),
+        ):
+            with self.subTest(path=path), self.assertRaises(e2e_local.ProofFailure):
+                harness.check_compact_receipt(
+                    root, prepared, self.changed_binding(receipt, path, value)
+                )
+        for path, value in (
+            (("task_id",), "b" * 32),
+            (("root_token",), "other-root"),
+            (("project_token",), "other-project"),
+            (("workspace_constraint", "token"), "other-workspace"),
+            (("workspace_constraint", "relative_project"), "other-cwd"),
+            (("origin", "gateway_request_sha256"), "0" * 64),
+            (("brief_sha256",), "0" * 64),
+            (("execution_options", "provider"), "other-provider"),
+            (("execution_options", "permission"), "workspace-write"),
+            (("execution_options", "permission_intent", "policy"), "other-policy"),
+            (("execution_options", "permission_intent", "requested"), ""),
+        ):
+            changed = copy.deepcopy(receipt)
+            target = changed
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = value
+            with self.subTest(path=path), self.assertRaises(e2e_local.ProofFailure):
+                harness.check_compact_receipt(root, prepared, changed)
+
+    def test_historical_v4_flat_route_is_not_a_fresh_v5_receipt(self):
+        harness, root, prepared, receipt = self.receipt_case(False)
+        historical = self.changed_binding(receipt, ("v",), 4)
+        binding = json.loads(historical["origin"]["binding"])
+        route = binding["route"]
+        selection = route.pop("selection")
+        del route["version"]
+        route.update(selection, input_format="dispatch-v1")
+        encoded = json.dumps(binding)
+        historical["origin"]["binding"] = encoded
+        historical["origin"]["gateway_request_sha256"] = hashlib.sha256(
+            encoded.encode()
+        ).hexdigest()
+        with self.assertRaisesRegex(e2e_local.ProofFailure, "operation identity"):
+            harness.check_compact_receipt(root, prepared, historical)
 
     def test_compact_receipt_rejects_budget_value_and_kind_mismatches(self):
         for unlimited in (False, True):
@@ -381,7 +473,12 @@ class CompactPreparationControllerTests(unittest.TestCase):
             return_value={
                 "upgrade": {
                     "phase": "preview",
-                    "profile": {"from_version": 3, "to_version": 3, "pins": 0},
+                    "profile": {
+                        "from_version": 4,
+                        "to_version": 4,
+                        "pins": 0,
+                        "execution_policies": 0,
+                    },
                 }
             }
         )
@@ -396,6 +493,116 @@ class CompactPreparationControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(e2e_local.ProofFailure, "local pin"):
             NativeConnectHarness.assert_no_project_pins(harness, root)
         harness.mcp.assert_not_called()
+
+    def test_current_profile_preview_is_version_independent_and_never_migrates(self):
+        for read_only in (False, True):
+            for version in (4, 9):
+                with self.subTest(read_only=read_only, version=version):
+                    harness, root = self.controller(True)
+                    root.state = Path("/fixture/state")
+                    root.command = mock.Mock(
+                        return_value={
+                            "upgrade": {
+                                "phase": "preview",
+                                "profile": {
+                                    "from_version": version,
+                                    "to_version": version,
+                                    "pins": 0,
+                                    "execution_policies": 0,
+                                },
+                            }
+                        }
+                    )
+                    harness.mcp.side_effect = [
+                        {"project_budget": {"used": 0}},
+                        {"projects": []},
+                        {"operations": []},
+                    ]
+                    harness.acceptance = mock.Mock()
+                    harness.acceptance.supervisor.read_managed_closure.return_value = {
+                        "tasks": {}
+                    }
+                    harness.assert_fixture_attempts = mock.Mock()
+                    checker = (
+                        NativeConnectHarness.require_read_only_state
+                        if read_only
+                        else NativeConnectHarness.assert_no_project_pins
+                    )
+                    checker(harness, root)
+                    root.command.assert_called_once_with(
+                        ["gateway", "upgrade", "--preview"]
+                    )
+
+    def test_profile_preview_rejects_migration_invalid_versions_and_pin_or_policy_changes(
+        self,
+    ):
+        for read_only in (False, True):
+            for patch in (
+                {"from_version": 3},
+                {"from_version": 0, "to_version": 0},
+                {"from_version": -1, "to_version": -1},
+                {"from_version": True, "to_version": True},
+                {"from_version": "4", "to_version": "4"},
+                {"pins": 1},
+                {"pins": False},
+                {"execution_policies": 1},
+                {"execution_policies": False},
+                {"execution_policies": None},
+            ):
+                with self.subTest(read_only=read_only, patch=patch):
+                    harness, root = self.controller(True)
+                    profile = {
+                        "from_version": 4,
+                        "to_version": 4,
+                        "pins": 0,
+                        "execution_policies": 0,
+                    }
+                    root.command = mock.Mock(
+                        return_value={
+                            "upgrade": {
+                                "phase": "preview",
+                                "profile": {**profile, **patch},
+                            }
+                        }
+                    )
+                    checker = (
+                        NativeConnectHarness.require_read_only_state
+                        if read_only
+                        else NativeConnectHarness.assert_no_project_pins
+                    )
+                    with self.assertRaises(e2e_local.ProofFailure):
+                        checker(harness, root)
+                    harness.mcp.assert_not_called()
+
+    def test_failed_or_applied_preview_stops_before_cached_inventory(self):
+        for read_only in (False, True):
+            for failed in (False, True):
+                with self.subTest(read_only=read_only, failed=failed):
+                    harness, root = self.controller(True)
+                    preview = {
+                        "upgrade": {
+                            "phase": "preview",
+                            "profile": {
+                                "from_version": 4,
+                                "to_version": 4,
+                                "pins": 0,
+                                "execution_policies": 0,
+                            },
+                        }
+                    }
+                    if failed:
+                        preview["failure"] = "profile_read_failed"
+                    else:
+                        preview["upgrade"]["phase"] = "complete"
+                    root.command = mock.Mock(return_value=preview)
+                    checker = (
+                        NativeConnectHarness.require_read_only_state
+                        if read_only
+                        else NativeConnectHarness.assert_no_project_pins
+                    )
+                    with self.assertRaises(e2e_local.ProofFailure):
+                        checker(harness, root)
+                    harness.mcp.assert_not_called()
 
 
 class FilesystemControllerFailureTests(unittest.TestCase):
@@ -683,37 +890,74 @@ class NativeControllerOwnershipTests(unittest.TestCase):
             self.assertEqual(harness.summary["failure_kind"], "OSError")
 
     def test_successful_start_publishes_original_handle_once(self):
-        with self.controller() as (harness, root):
-            process = mock.Mock()
+        for access_mode in (None, "workspaces"):
+            with (
+                self.subTest(access_mode=access_mode),
+                self.controller() as (harness, root),
+            ):
+                self.check_successful_start(harness, root, access_mode)
 
-            def start(_name, argv, _cwd, **options):
-                self.assertIsInstance(argv, tuple)
-                self.assertEqual(harness.embedded_connector_invocations, [argv])
-                self.assertEqual(
-                    argv,
-                    (
-                        "/fixture/delegate",
-                        "--root",
-                        str(root.state),
-                        "gateway",
-                        "connect",
-                        harness.public,
-                        "--token-file",
-                        str(harness.base / "token.json"),
-                        "--foreground",
-                        "--ca",
-                        str(harness.material["ca_file"]),
-                        "--json",
-                    ),
+    def check_successful_start(self, harness, root, access_mode):
+        process = mock.Mock()
+
+        def start(_name, argv, _cwd, **options):
+            self.assertIsInstance(argv, tuple)
+            self.assertEqual(harness.embedded_connector_invocations, [argv])
+            self.assertEqual(
+                argv,
+                (
+                    "/fixture/delegate",
+                    "--root",
+                    str(root.state),
+                    "gateway",
+                    "connect",
+                    harness.public,
+                    "--token-file",
+                    str(harness.base / "token.json"),
+                    "--foreground",
+                    "--ca",
+                    str(harness.material["ca_file"]),
+                    "--json",
                 )
-                harness.processes.entries.append(process)
-                options["on_spawned"](process)
-                return process
+                + (("--access-mode", access_mode) if access_mode is not None else ()),
+            )
+            harness.processes.entries.append(process)
+            options["on_spawned"](process)
+            return process
 
-            harness.processes.start.side_effect = start
+        harness.processes.start.side_effect = start
+        if access_mode is None:
             harness.start_native_connector(root, harness.base / "token.json")
-            self.assertEqual(harness.connectors, [process])
-            self.assertIs(harness.connectors[0], harness.processes.entries[0])
+        else:
+            harness.start_native_connector(
+                root, harness.base / "token.json", access_mode=access_mode
+            )
+        self.assertEqual(harness.connectors, [process])
+        self.assertIs(harness.connectors[0], harness.processes.entries[0])
+
+    def test_workspace_journey_explicitly_selects_workspace_access_before_intake(self):
+        class StopAfterIntake(Exception):
+            pass
+
+        with self.controller() as (harness, root):
+            harness.sequence = 0
+            harness.env = {}
+            harness.gateway_config_path = harness.base / "gateway.json"
+            harness.command = mock.Mock()
+            root.base = harness.base
+            harness.start_native_connector = mock.Mock(side_effect=StopAfterIntake)
+            with (
+                mock.patch("e2e_native_connect.DelegateRoot", return_value=root),
+                mock.patch.object(
+                    Path, "read_text", return_value='{"device_id":"device"}'
+                ),
+                self.assertRaises(StopAfterIntake),
+            ):
+                NativeConnectHarness.start_connectors(harness)
+            harness.start_native_connector.assert_called_once_with(
+                root, root.base / "native-enrollment.json", access_mode="workspaces"
+            )
+            harness.processes.start.assert_not_called()
 
     def test_owner_authority_uses_access_only_before_any_native_start(self):
         class StopBeforeNative(Exception):

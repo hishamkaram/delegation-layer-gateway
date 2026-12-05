@@ -12,25 +12,25 @@
   "exports": [
     {
       "artifact": "components.svg",
-      "sha256": "c041af756fa0a28af0851abc4e552ea588ebcf223a45fe3ea2247de5d81b28df",
-      "bytes": 188983,
-      "runtimeReportedBytes": 188982,
+      "sha256": "f14e445d3bf71211a1fa6dacf6562ec5fae22ed8bdf6928909488bf4e8eddf6b",
+      "bytes": 189054,
+      "runtimeReportedBytes": 189053,
       "runtimeCanonicalStateClean": true,
       "method": "Production canonical SVG Auto export; saved with final newline",
       "format": "svg",
       "xmlParse": "pass",
-      "sourceHtmlSha256": "06090d658e7040b9c3b370d52c1c6fec42ec7a20892241c994c5fd03b32788cd"
+      "sourceHtmlSha256": "414e7c0f751554ada2d80252965166f8b713cab83a1538c89c8f8eaecb4749fe"
     },
     {
       "artifact": "operation-safety.svg",
-      "sha256": "4343c9f0ecdde66b1b83b8ad019114c2ae7a4cab023bddb0e58531d24a7e4cbe",
-      "bytes": 241010,
-      "runtimeReportedBytes": 241009,
+      "sha256": "f525bebfb5a940ab92e6ac1020ccd5096510bf7626df17aef008c66b3715d5a7",
+      "bytes": 257516,
+      "runtimeReportedBytes": 257515,
       "runtimeCanonicalStateClean": true,
       "method": "Production canonical SVG Auto export; saved with final newline",
       "format": "svg",
       "xmlParse": "pass",
-      "sourceHtmlSha256": "c9316bcc2873efbacfd50b3cf19f78237b80a4608496bf993806815fcb9e3855"
+      "sourceHtmlSha256": "2e3b9a1ddc1a3ae8719d1303809391a2376ecca4a438464027eaab56fd9e895c"
     }
   ]
 }

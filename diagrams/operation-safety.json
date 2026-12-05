@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:hishamkaram/delegation-layer-gateway.git",
-      "revision": "751a59e24f17e3afbe2c2a3394557b822a03a4bf",
+      "revision": "32551c3c41396bb5bac600c68b465690f5ced15a",
       "link_mode": "local-only"
     }
   },
@@ -63,8 +63,8 @@
         },
         {
           "path": "internal/gateway/continuation.go",
-          "line": 135,
-          "end_line": 160
+          "line": 80,
+          "end_line": 125
         }
       ]
     },
@@ -83,8 +83,8 @@
         },
         {
           "path": "internal/gateway/prepare_selected.go",
-          "line": 135,
-          "end_line": 164
+          "line": 150,
+          "end_line": 159
         },
         {
           "path": "internal/registry/ownership.go",
@@ -103,18 +103,18 @@
       "sources": [
         {
           "path": "internal/registry/operations.go",
-          "line": 339,
-          "end_line": 366
+          "line": 340,
+          "end_line": 370
         },
         {
           "path": "internal/registry/operations.go",
-          "line": 370,
-          "end_line": 395
+          "line": 374,
+          "end_line": 404
         },
         {
           "path": "internal/registry/routing_admission.go",
           "line": 14,
-          "end_line": 22
+          "end_line": 25
         }
       ]
     },
@@ -133,8 +133,8 @@
         },
         {
           "path": "internal/registry/admission.go",
-          "line": 117,
-          "end_line": 136
+          "line": 160,
+          "end_line": 200
         }
       ]
     },
@@ -147,19 +147,19 @@
       "sublabel": "gateway-v2 omitted permission",
       "sources": [
         {
-          "path": "internal/protocol/native_options.go",
-          "line": 34,
-          "end_line": 55
+          "path": "internal/domain/native_options.go",
+          "line": 8,
+          "end_line": 38
         },
         {
           "path": "internal/connector/command.go",
-          "line": 270,
-          "end_line": 286
+          "line": 329,
+          "end_line": 366
         },
         {
           "path": "internal/connector/operation_route.go",
-          "line": 197,
-          "end_line": 222
+          "line": 283,
+          "end_line": 315
         }
       ]
     },
@@ -178,8 +178,8 @@
         },
         {
           "path": "internal/gateway/observation.go",
-          "line": 52,
-          "end_line": 65
+          "line": 59,
+          "end_line": 72
         },
         {
           "path": "internal/registry/operations.go",
@@ -233,7 +233,7 @@
       "lane": "fence",
       "col": 2,
       "type": "security",
-      "label": "Explicit authorized action",
+      "label": "Authorized action",
       "sublabel": "Existing resume or cancellation",
       "sources": [
         {
@@ -246,7 +246,8 @@
           "line": 109,
           "end_line": 138
         }
-      ]
+      ],
+      "width": 168
     },
     {
       "id": "fenceid",
@@ -278,8 +279,8 @@
       "sources": [
         {
           "path": "internal/gateway/observation.go",
-          "line": 52,
-          "end_line": 65
+          "line": 59,
+          "end_line": 72
         },
         {
           "path": "internal/registry/operations.go",
@@ -448,8 +449,8 @@
         },
         {
           "path": "internal/connector/service_routing.go",
-          "line": 198,
-          "end_line": 216
+          "line": 41,
+          "end_line": 102
         },
         {
           "path": "internal/registry/routing_reconcile.go",
@@ -503,13 +504,13 @@
       "sources": [
         {
           "path": "internal/connector/cli.go",
-          "line": 287,
-          "end_line": 304
+          "line": 295,
+          "end_line": 313
         },
         {
           "path": "internal/connector/cli.go",
-          "line": 307,
-          "end_line": 332
+          "line": 315,
+          "end_line": 340
         },
         {
           "path": "internal/connector/service_routing.go",
@@ -667,9 +668,9 @@
           "end_line": 41
         },
         {
-          "path": "internal/transport/session.go",
-          "line": 184,
-          "end_line": 204
+          "path": "internal/connector/response.go",
+          "line": 227,
+          "end_line": 235
         }
       ]
     },
@@ -698,7 +699,7 @@
       "lane": "workspace",
       "col": 1,
       "type": "backend",
-      "label": "Browse / read / inspect Git",
+      "label": "Browse / read / Git",
       "sublabel": "Device or workspace; no task/pin",
       "sources": [
         {
@@ -716,7 +717,8 @@
           "line": 139,
           "end_line": 150
         }
-      ]
+      ],
+      "width": 168
     },
     {
       "id": "pin",
@@ -733,8 +735,8 @@
         },
         {
           "path": "internal/connector/operation_route.go",
-          "line": 244,
-          "end_line": 272
+          "line": 336,
+          "end_line": 370
         }
       ]
     },
@@ -753,8 +755,8 @@
         },
         {
           "path": "internal/gateway/continuation.go",
-          "line": 41,
-          "end_line": 52
+          "line": 48,
+          "end_line": 63
         },
         {
           "path": "internal/registry/preparation_schema.go",
@@ -798,13 +800,13 @@
       "sources": [
         {
           "path": "internal/connector/operation_route.go",
-          "line": 161,
-          "end_line": 185
+          "line": 167,
+          "end_line": 192
         },
         {
           "path": "internal/connector/native_reads.go",
-          "line": 34,
-          "end_line": 40
+          "line": 45,
+          "end_line": 58
         }
       ]
     },
@@ -834,7 +836,7 @@
         {
           "path": "internal/gateway/workspaces/native_reads.go",
           "line": 11,
-          "end_line": 31
+          "end_line": 40
         },
         {
           "path": "internal/connector/native_reads.go",
@@ -853,13 +855,13 @@
       "sources": [
         {
           "path": "internal/connector/native_reads.go",
-          "line": 54,
-          "end_line": 68
+          "line": 78,
+          "end_line": 111
         },
         {
-          "path": "internal/connector/command.go",
-          "line": 274,
-          "end_line": 286
+          "path": "internal/connector/native_reads.go",
+          "line": 145,
+          "end_line": 177
         }
       ]
     },
@@ -873,8 +875,8 @@
       "sources": [
         {
           "path": "internal/protocol/native_reads.go",
-          "line": 1,
-          "end_line": 32
+          "line": 100,
+          "end_line": 137
         },
         {
           "path": "internal/domain/native_read_types.go",
@@ -892,14 +894,19 @@
       "sublabel": "Transport fault ≠ task failure",
       "sources": [
         {
-          "path": "internal/connector/native_reads.go",
-          "line": 62,
-          "end_line": 67
+          "path": "internal/connector/native_status_error.go",
+          "line": 9,
+          "end_line": 54
         },
         {
-          "path": "internal/gateway/workspaces/native_reads.go",
-          "line": 22,
-          "end_line": 31
+          "path": "internal/gateway/native_error_context.go",
+          "line": 8,
+          "end_line": 70
+        },
+        {
+          "path": "internal/mcpadapter/native_error_context.go",
+          "line": 25,
+          "end_line": 70
         }
       ]
     },
@@ -918,8 +925,8 @@
         },
         {
           "path": "internal/gateway/workspaces/metadata.go",
-          "line": 65,
-          "end_line": 71
+          "line": 118,
+          "end_line": 155
         }
       ]
     }
@@ -1151,7 +1158,7 @@
       "dot": "cyan",
       "title": "Source-backed Gateway; external Native contract",
       "items": [
-        "Nodes cite Gateway's Native consumer boundary, not Native implementation in this repository. Repository metadata must identify Root's real Git source checkpoint before rendering.",
+        "Source checkpoint 32551c3c41396bb5bac600c68b465690f5ced15a backs Gateway nodes and Native consumer boundaries, not Native implementation. Native public contract version 1 and CLI schema_version:1 remain independent of WSS v3 negotiation; bootstrap/legacy compatibility does not enable new read/device-path families.",
         "Normal unrestricted device selection requires no workspace registration or resolve_project alias. Optional workspace/temp selectors retain their restrictions. Reads are passive; first task preparation may initialize an owned root only through supported explicit phases. Current token scopes, owner policy, profile revision, connection, root and credential are rechecked. Legacy pins and strict historical identities retain their contracts.",
         "prepare_dispatch resolves its stable client key before current paths, connectivity or random IDs. It freezes operation/task identity, selector and literal Native options with omission preserved. prepare_continuation binds one successor to the exact predecessor operation/task/spec/request and same Native context; omitted selection, brief and options inherit. Only budget/model/effort/output-silence overrides are accepted; Native alone decides continuation eligibility. dispatch_task confirms the retained draft; changed replay input conflicts.",
         "Native alone validates/defaults providers, models, effort, permissions, budgets and timeouts, and owns admission, sessions, lifecycle and accepted results. list_models explicitly obtains dated advisory facts; cached discovery cannot veto execution intent. New routing requires negotiated Native execution-option, project-hash and immutable Origin-binding support; continuation also requires its guarded feature. Missing support is an upgrade error. Fresh gateway-v2 defaults and each typed read family require negotiated Native support; missing persisted device-path readiness is an explicit setup error."
@@ -1163,9 +1170,9 @@
       "items": [
         "Rows are related procedures, not automatic transitions. Lost ACK, timeout, disconnect, accepted result bytes and cancellation requested do not prove task closure. Unknown transmitted work retains its execution reservation. Session owners join parent-cancellation hooks before reporting done. Expected SDK shutdown requires qualified Serve cancellation and clean Close; it proves neither task closure nor a successful connection.",
         "Explicit cancellation first sends Gateway FenceAbsent for the original ID. A complete matching existing receipt is resolved passively, without Native refusal locking, and may then be canceled. Only validated absence or independently root-checked partial preparation invokes the Native refusal fence. Unknown or partial evidence retains the reservation.",
-        "Execution reservation release requires validated canonical execution closure, an exact requested-and-terminated stop, or permanent refusal. Result bytes and routing completion do not establish task closure.",
+        "Execution reservation release requires validated canonical execution closure, an exact requested-and-terminated stop, or permanent refusal. Provider-scope closure may precede accepted publication while the full worker still awaits Wait. Accepted result bytes and routing completion do not establish full task closure.",
         "Revoked principal/grant/device or stale credential/connection blocks current sends and responses. Already-transmitted work can finish; revocation is not task cancellation.",
-        "Saved task controls use immutable root/project/Origin guards after path or approval removal. Existing-only recovery still validates the canonical receipt/spec and current authority. A removed approval cannot authorize new selection or admission; the connector does not rebind historical tasks to current directories."
+        "Saved observation/cancel/fence controls retain immutable root/project/Origin guards after path or approval removal. Existing-only recovery still needs dispatch authority, canonical receipt/spec and current profile access: unrestricted mode or the exact saved restricted scope. Device recovery requires current unrestricted access. Historical tasks are never rebound to current directories."
       ]
     },
     {
@@ -1184,15 +1191,16 @@
       "items": [
         "Execution reservations account for uncertain Native work; new scope-relative execution admission belongs to Native. Legacy aliases retain Gateway legacy execution quotas. Routing permits bound Gateway-routed CLI owners independently of task budgets, operator CLI/SSH/TUI and local startup probes.",
         "Routing completion is not task completion. Keep permits while CLI Wait/output copiers/owned cleanup remain unresolved. Same-process fenced census or protected explicit drain can settle prior controls; socket closure alone cannot.",
-        "Retention preserves the phase-4 rule: only closed routing rows older than the current generation compact. Active owners, execution reservations and canonical task evidence are not released by compaction. Schema 10 removes obsolete execution-policy ceilings only through explicit migration, preserving frozen legacy operation bytes."
+        "Retention preserves the phase-4 rule: only closed routing rows older than the current generation compact. Active owners, execution reservations and canonical task evidence are not released by compaction. Schema 10 removes obsolete execution-policy ceilings only through explicit migration, preserving frozen legacy operation bytes.",
+        "WSS v3 allows 4 MiB closed read bodies inside 8 MiB frames, with separate bounded assembly and queued capacity; header waiting does not consume frame-assembly TTL. Protected mutation/request limits remain smaller. Response serialization has separate accounting and is not a heap bound (internal/protocol/read_response.go; internal/transport/receive_buffer.go; internal/mcpadapter/response_budget.go)."
       ]
     },
     {
       "dot": "slate",
       "title": "Candidate and evidence limits",
       "items": [
-        "This Remote Delegate candidate is not release-ready. The dated Linux actual-process filesystem and compact-dispatch fixture checks passed; later protected-message sizing changes are outside that process checkpoint. Complete engineering gates and final independent review remain pending.",
-        "Installed-provider continuation, native macOS/original device states, physical networks, actual Cloud clients and seven elapsed days of refresh/idle return remain unverified. Historical MVP evidence stays scoped to its recorded revisions. docs/verification.md owns commands, results and limits; diagram sources do not prove runtime acceptance."
+        "This Remote Delegate candidate is not release-ready. Engineering gates, independent review and live acceptance require separate recorded evidence; diagram validation proves none of them.",
+        "Installed-provider continuation, native macOS/original device states, physical networks, actual Cloud clients and seven elapsed days of refresh/idle return require separate acceptance. Historical proofs stay scoped to their recorded revisions. docs/verification.md owns commands, results and limits; these diagram sources do not prove runtime acceptance."
       ]
     },
     {
@@ -1201,8 +1209,8 @@
       "items": [
         "New profile setup defaults filesystem/cwd access to unrestricted under the device account. Optional workspaces mode restricts routing. Existing profiles preserve restrictions during migration unless the owner explicitly adopts unrestricted access; changing profile policy never activates Native root features.",
         "Native gateway-v2 owns the default for fresh requested execution permission. Native records omission/explicit request and effective containment; Gateway never derives execution permission from filesystem mode. Saved tasks and continuation keep recorded intent and exact eligibility checks.",
-        "Each history/event/log/result page is a separate authorized owner read. Exclusive cursors retain every sequence; EOF is not complete task history while Native indexing remains incomplete. Sealed result ranges verify the committed full payload before byte release.",
-        "Typed root-local task reads grant no Origin import, operation adoption or task mutation. Native read-only current status never repairs or signals work. Unknown transport/control results stay separate from accepted outcome and canonical closure; no queue-running or output timestamp becomes provider-alive proof."
+        "Each history/event/log/result page is a separate authorized owner read. Exclusive cursors retain every sequence; EOF is not complete task history while Native indexing remains incomplete. Known attributed history rows retain operation authorization; any denial rejects the whole page. Sealed result ranges verify the committed full payload before byte release.",
+        "Root-local task reads grant no Origin import, operation adoption or task mutation. Native current status never repairs or signals work. On refresh failure, dated accepted facts require a matching immutable error source and current final authority. Cancellation, expired total authority, root replacement or unresolved cleanup suppress that context. Queue-running and output timestamps are not provider-alive proof."
       ]
     }
   ]

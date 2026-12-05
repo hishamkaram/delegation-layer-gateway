@@ -45,17 +45,22 @@ Current evidence is development-candidate evidence, not final paired-head proof:
   findings; their scopes do not establish whole-pair approval. The separate
   SDK test-evidence audit and fresh Opus challenge verified the immutable source
   linkage and bounded race/lint records. The challenger identified two test
-  protection gaps, which remain in the repair/review loop. No historical failed
-  broad run has been converted into a pass.
+  protection gaps; both test-only corrections are now integrated, and the
+  independent auditor confirmed their exact postimages and focused race/lint
+  evidence. The later Opus challenge of those corrections and whole-pair audit
+  remain pending. No historical failed broad run has been converted into a pass.
 
 Native A3 `b649840ffbd800286bdf270cf483688bb3dc1f22` adds the diagnostic
 repair and finalized ownership/closure diagrams. Its documentation gate passed
 in 104.211 seconds on the same production source and final diagram assets.
 Owned Linux CLI/runner builds passed with ordinary SDK S3 module linkage; both
 artifacts' module metadata confirms that exact SDK version and no replacement.
-The complete A3 gate has passed static, package, formatting, vet, configured lint
-and its rejection/tooling fixtures and is currently running the race suite.
-This is an in-progress gate, not a complete pass.
+The complete A3 gate passed static, package, formatting, vet, configured lint
+and its rejection/tooling fixtures. Its app race package then reached the
+30-minute aggregate watchdog before completing the suite (1,800.385 seconds);
+the reported active case had just started and many parallel cases remained
+paused. Remaining packages are still running. This is a gate failure; its
+cause and required next check are under independent evidence review.
 
 Gateway's affected follow-up race checks passed 27 top-level tests with 75 run
 and pass events in 315.988 seconds. The subsequent header compatibility race

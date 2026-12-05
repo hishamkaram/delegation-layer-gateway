@@ -106,6 +106,28 @@ class RangeOracleTests(unittest.TestCase):
 
 
 class IdentityAndCleanupTests(unittest.TestCase):
+    def test_parity_enrollment_preserves_native_unrestricted_default_by_omission(self):
+        class StopAfterIntake(Exception):
+            pass
+
+        harness = object.__new__(NativeParityHarness)
+        harness.args = SimpleNamespace(gateway=Path("/fixture/gateway"))
+        harness.gateway_config_path = Path("/fixture/gateway.json")
+        harness.roots = []
+        harness.command = mock.Mock()
+        root = mock.Mock(base=Path("/fixture/parity"))
+        harness.start_native_connector = mock.Mock(side_effect=StopAfterIntake)
+        with (
+            mock.patch("e2e_native_parity.ParityRoot", return_value=root),
+            mock.patch.object(Path, "read_text", return_value='{"device_id":"device"}'),
+            self.assertRaises(StopAfterIntake),
+        ):
+            harness.start_connectors()
+        harness.start_native_connector.assert_called_once_with(
+            root, root.base / "native-enrollment.json"
+        )
+        self.assertEqual(harness.roots, [root])
+
     def harness(self):
         harness = object.__new__(NativeParityHarness)
         harness.operations = {}
