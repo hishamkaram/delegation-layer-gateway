@@ -621,5 +621,189 @@ class ReadAndAuthorizationTests(unittest.TestCase):
             harness.log_and_event_reads({"device_id": "device", "task_id": "b" * 32})
 
 
+class NativeResultControllerTests(unittest.TestCase):
+    descriptor = {
+        "sha256": "981282aa7875565f33c7d9ca84eae82548361beb9d765fdfd5a40b3e5c25e202",
+        "length": 36,
+    }
+    reference = {"device_id": "d" * 64, "task_id": "b" * 32}
+
+    def harness(self):
+        harness = object.__new__(NativeParityHarness)
+        harness.summary = {"stages": []}
+        harness.responses = []
+        harness.material = {"ca_file": "/fixture/ca", "token_file": "/fixture/token"}
+        harness.public = "https://fixture.example"
+        harness.pace_mcp = mock.Mock()
+        return harness
+
+    def native_response(self, *, end=False, empty=None):
+        # Literal NativeResultreadRange shape, separate from read_result_chunk.
+        # JSON []byte is base64 text or null; the descriptor also has a basename.
+        return {
+            **self.reference,
+            "operation": "result",
+            "observed_at": "2026-12-05T02:49:25Z",
+            "result_range": {
+                "descriptor": {"basename": "result.txt", **self.descriptor},
+                "offset": 36 if end else 0,
+                "data_base64": empty
+                if end
+                else "cHJpdmF0ZSBzdXBlcnZpc29yIGFjY2VwdGFuY2UgcGFzc2Vk",
+                "next_offset": 36,
+                "eof": True,
+            },
+        }
+
+    def test_native_result_string_and_null_or_empty_exact_eof(self):
+        for empty in (None, ""):
+            with self.subTest(empty=empty):
+                harness = self.harness()
+                harness.helper = mock.Mock(
+                    side_effect=[
+                        {"structuredContent": {"data": self.native_response()}},
+                        {
+                            "structuredContent": {
+                                "data": self.native_response(end=True, empty=empty)
+                            }
+                        },
+                    ]
+                )
+                harness.native_result_read(self.reference, self.descriptor)
+                self.assertEqual(len(harness.helper.call_args_list), 2)
+                for call, offset in zip(harness.helper.call_args_list, (0, 36)):
+                    self.assertEqual(call.args[0], "mcp")
+                    self.assertEqual(call.args[1]["tool"], "read_native_task_result")
+                    self.assertEqual(
+                        call.args[1]["arguments"],
+                        {
+                            **self.reference,
+                            "descriptor": self.descriptor,
+                            "offset": offset,
+                            "limit": PAGE_BYTES,
+                        },
+                    )
+                self.assertEqual(
+                    harness.summary["native_result_range"],
+                    {
+                        "task_id": self.reference["task_id"],
+                        "bytes_verified": 36,
+                        "empty_eof_verified": True,
+                    },
+                )
+
+    def test_native_result_faults_stop_at_the_first_read(self):
+        for fault in (
+            "omitted_range",
+            "omitted_data",
+            "unknown_field",
+            "identity",
+            "descriptor",
+            "data",
+            "null_nonempty",
+            "offset",
+            "next_offset",
+            "eof",
+            "refusal",
+        ):
+            with self.subTest(fault=fault):
+                harness = self.harness()
+                value = self.native_response()
+                page = value["result_range"]
+                if fault == "omitted_range":
+                    del value["result_range"]
+                elif fault == "omitted_data":
+                    del page["data_base64"]
+                elif fault == "unknown_field":
+                    page["unrecognized"] = "unexpected"
+                elif fault == "identity":
+                    value["task_id"] = "c" * 32
+                elif fault == "descriptor":
+                    page["descriptor"]["basename"] = "publish.reject"
+                elif fault == "data":
+                    page["data_base64"] = "eA=="
+                elif fault == "null_nonempty":
+                    page["data_base64"] = None
+                elif fault == "offset":
+                    page["offset"] = 1
+                elif fault == "next_offset":
+                    page["next_offset"] = 37
+                elif fault == "eof":
+                    page["eof"] = False
+                response = {"structuredContent": {"data": value}}
+                if fault == "refusal":
+                    response = {
+                        "isError": True,
+                        "structuredContent": {"error": {"code": "evidence_invalid"}},
+                    }
+                harness.helper = mock.Mock(return_value=response)
+                with self.assertRaises(ProofFailure):
+                    harness.native_result_read(self.reference, self.descriptor)
+                harness.helper.assert_called_once()
+                self.assertNotIn("native_result_range", harness.summary)
+
+    def test_attributed_journey_reads_both_results_without_new_dispatch_identity(self):
+        harness = self.harness()
+        prepared = {"operation_id": "a" * 32, "task_id": self.reference["task_id"]}
+        confirmation = {"confirmed": True, "observed_at": "2026-12-05T02:49:19Z"}
+        facts = {
+            "version": 1,
+            "source": "native_current",
+            "observed_at": "2026-12-05T02:49:25Z",
+            "admission": "admitted",
+            "liveness": "ended",
+            "publication": "committed",
+            "provider": {"liveness": "ended"},
+            "stops": {},
+            "closure": {"state": "closed"},
+            "execution": {
+                "permission": "read-only",
+                "permission_intent": {"policy": "gateway-v2", "requested": "read-only"},
+                "effective_config": {"adapter": "pi:json"},
+            },
+            "outcome": {
+                "task_id": self.reference["task_id"],
+                "payload": {"basename": "result.txt", **self.descriptor},
+            },
+        }
+        harness.prepare_parity = mock.Mock(return_value=prepared)
+        harness.await_operation = mock.Mock(
+            return_value={"observation": {"result": self.descriptor}}
+        )
+        harness.log_and_event_reads = mock.Mock()
+        harness.assert_fixture_attempts = mock.Mock()
+        sends = []
+
+        def helper(_operation, request):
+            tool, arguments = request["tool"], request["arguments"]
+            if tool == "dispatch_task":
+                sends.append(arguments)
+                data = {
+                    **prepared,
+                    "new_send": len(sends) == 1,
+                    "admission_confirmation": confirmation,
+                }
+            elif tool == "get_task_status":
+                data = {"observation": {"facts": facts}}
+            elif tool == "read_result_chunk":
+                data = {**self.native_response()["result_range"]}
+                data["descriptor"] = dict(self.descriptor)
+            else:
+                self.assertEqual(tool, "read_native_task_result")
+                data = self.native_response(end=arguments["offset"] == 36)
+            return {"structuredContent": {"data": data}}
+
+        harness.helper = mock.Mock(side_effect=helper)
+        root = SimpleNamespace(device=self.reference["device_id"])
+        harness.attributed_task(root)
+        self.assertEqual(sends, [{"operation_id": "a" * 32}] * 2)
+        tools = [call.args[1]["tool"] for call in harness.helper.call_args_list]
+        self.assertEqual(tools.count("read_result_chunk"), 1)
+        self.assertEqual(tools.count("read_native_task_result"), 2)
+        harness.prepare_parity.assert_called_once_with(root, permission="read-only")
+        harness.log_and_event_reads.assert_called_once_with(self.reference)
+        harness.assert_fixture_attempts.assert_called_once_with(2)
+
+
 if __name__ == "__main__":
     unittest.main()

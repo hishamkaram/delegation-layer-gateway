@@ -67,6 +67,30 @@ def read_all_ranges(fetch, expected):
     require(False, "finite range page budget exhausted")
 
 
+def native_result_range(response, reference, descriptor):
+    require(
+        response.get("device_id") == reference["device_id"]
+        and response.get("task_id") == reference["task_id"]
+        and response.get("operation") == "result",
+        "Native result response changed task identity",
+    )
+    page = response.get("result_range")
+    require(
+        isinstance(page, dict)
+        and set(page) == {"descriptor", "offset", "data_base64", "next_offset", "eof"},
+        "Native result range shape changed",
+    )
+    require(
+        page["descriptor"] == {"basename": "result.txt", **descriptor},
+        "Native result descriptor changed",
+    )
+    data = page["data_base64"]
+    require(data is None or isinstance(data, str), "Native result bytes changed type")
+    # Native's []byte JSON field is a base64 string, or null for a nil byte slice.
+    # Keep omission distinct; check_range still rejects empty nonterminal bytes.
+    return {**page, "data_base64": "" if data is None else data}
+
+
 def check_history_page(page):
     eof = not bool(page.get("next_cursor"))
     require(page["eof"] is eof, "history EOF disagrees with cursor")
@@ -573,12 +597,45 @@ class NativeParityHarness(NativeConnectHarness):
             EXPECTED_RESULT,
         )
         reference = {"device_id": root.device, "task_id": prepared["task_id"]}
+        self.native_result_read(reference, descriptor)
         self.log_and_event_reads(reference)
         self.assert_fixture_attempts(2)
         self.summary["attributed_operation"] = prepared
         self.summary["stages"].append(
             "attributed_readonly_admission_repeat_no_resend_current_result_logs_events"
         )
+
+    def native_result_read(self, reference, descriptor):
+        require(
+            descriptor
+            == {
+                "sha256": hashlib.sha256(EXPECTED_RESULT).hexdigest(),
+                "length": len(EXPECTED_RESULT),
+            },
+            "accepted result descriptor changed",
+        )
+
+        def fetch(offset, _version):
+            response = self.mcp(
+                "read_native_task_result",
+                {
+                    **reference,
+                    "descriptor": dict(descriptor),
+                    "offset": offset,
+                    "limit": PAGE_BYTES,
+                },
+            )
+            return native_result_range(response, reference, descriptor)
+
+        read_all_ranges(fetch, EXPECTED_RESULT)
+        check_range(
+            fetch(len(EXPECTED_RESULT), None), EXPECTED_RESULT, len(EXPECTED_RESULT)
+        )
+        self.summary["native_result_range"] = {
+            "task_id": reference["task_id"],
+            "bytes_verified": len(EXPECTED_RESULT),
+            "empty_eof_verified": True,
+        }
 
     def log_and_event_reads(self, reference):
         descriptors = self.mcp("read_native_task_logs", reference)["logs"]
