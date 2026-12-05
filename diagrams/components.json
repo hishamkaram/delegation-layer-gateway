@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:hishamkaram/delegation-layer-gateway.git",
-      "revision": "32551c3c41396bb5bac600c68b465690f5ced15a",
+      "revision": "9f7e130b66ef7a9385eacf64d5caa26110d91e62",
       "link_mode": "local-only"
     }
   },
@@ -527,7 +527,7 @@
       "items": [
         "Optional device_login exposes a public descriptor plus authenticated self-enrollment and owner revocation. Verified device:enroll and live owner policy gate enrollment; replacement also requires device:manage and exact prior generation. OAuth/headless or private-token flows preserve CSR/request identity.",
         "Public HTTPS OAuth/JWKS and device mTLS WSS retain separate trust roles. Native public-contract version 1 and CLI schema_version:1 are independent of WSS negotiation. Bootstrap/legacy compatibility does not enable WSS v3 typed-read/device-path families. Devices initiate WSS; Gateway sees plaintext. Socket closure does not prove Native task closure.",
-        "Verified token scopes intersect current owner policy or legacy grants. Current profile access revision, root, credential and connection are rechecked before Start and output release. Revocation denies later authority without canceling already transmitted Native work. A shared account is the trust boundary; routing restrictions are not an OS sandbox.",
+        "Verified token scopes intersect current owner policy or legacy grants. Current access revision and approvals guard cwd/execution Start and filesystem/selector output. Historical task output instead retains operation/root/config guards and current Gateway authority; a profile mode flip alone does not hide authorized task facts. Revocation does not cancel already transmitted Native work. A shared account is the trust boundary; routing restrictions are not an OS sandbox.",
         "WSS v3 permits only closed typed-read replies up to 4 MiB inside 8 MiB encoded frames; requests and protected mutations retain their smaller bounds. Header acquisition precedes the finite assembly deadline, with separate bounded ingress and queued-response capacity (internal/protocol/read_response.go; internal/transport/receive_buffer.go). These are transport bounds, not heap or task limits."
       ]
     },
@@ -536,7 +536,7 @@
       "title": "Browse, select and preserve intent",
       "items": [
         "Normal unrestricted setup browses the device filesystem without workspace registration. Optional workspaces mode retains approved workspace and automatic temp routing. Native public readers preserve literal names/bytes and canonical cwd; reads allocate no task or project pin. get_capabilities/providers and explicit list_models retain their distinct Native public semantics.",
-        "Native resolves literal device cwd, including non-UTF8 paths, and freezes canonical identity. Current local access policy is leased through CLI Start and checked again before releasing output. Device-path task contexts require Native’s explicitly activated persisted feature; compiled capability support does not activate a root.",
+        "Native resolves literal device cwd, including non-UTF8 paths, and freezes canonical identity. Current local access policy is leased through cwd/execution Start and checked for filesystem/selector output. Historical task output uses its saved task guards and current authority. Device-path task contexts require Native’s explicitly activated persisted feature; compiled capability support does not activate a root.",
         "prepare_dispatch preserves a saved client request ID, selector and Native option omissions. Replay lookup precedes live selection and identity allocation. prepare_continuation freezes one typed successor and exact predecessor guards; Native alone decides saved-session eligibility. dispatch_task confirms either existing draft without silent failover. Fresh versioned Gateway requests preserve omission and select Native gateway-v2 defaults; omitted execution permission becomes unrestricted only through Native’s resolver. Explicit modes and saved predecessor intent remain authoritative; unsupported provider modes fail explicitly.",
         "Legacy resolve_project retains its first exact pin; changed selectors conflict. Legacy local pins include tombstones: 1,024 records and 4 MiB encoded data, without eviction; Gateway retains its separate 1,024/device resolution bound. Periodic v2 metadata carries at most 100 workspaces and a dated legacy pin budget, never all retained projects. Legacy physical bindings and strict Native root/credential/process guards retain their existing semantics."
       ]
@@ -547,14 +547,14 @@
       "items": [
         "Full prior-fleet coverage precedes every routed CLI. Census/ACK or explicit out-of-band prior-CLI join attestation binds current credential, process boot and exact generation; neither supplies task closure.",
         "Routing permits remain through actual Wait/output cleanup. Only closed older routing rows compact; active controls and uncertain execution reservations remain held. Execution release requires canonical closure, exact confirmed stop or permanent refusal.",
-        "Restore persists barriers before canonical inventory, mapping/drain and guarded reopen. Compact immutable Origin binding restores existing-task correlations and permanent refusal tombstones; malformed or wrong-owner bindings reject the whole page. Requested options remain only in the retained request body. Body disposal permits historical controls and existing-only recovery under current authority, never fresh admission. Recovery-only credentials cannot admit/resume/reopen; owned-root initialization cannot bypass active fleet restore."
+        "Restore persists barriers before canonical inventory, mapping/drain and guarded reopen. Compact immutable Origin binding restores existing-task correlations and permanent refusal tombstones; malformed or wrong-owner bindings reject the whole page. Requested options remain only in the retained request body. Body disposal permits historical controls and existing-only recovery under current authority, never fresh admission. Recovery-only credentials cannot admit/resume/reopen; admission-namespace initialization on an observed root cannot bypass active fleet restore."
       ]
     },
     {
       "dot": "slate",
       "title": "Source and acceptance scope",
       "items": [
-        "Source checkpoint 32551c3c41396bb5bac600c68b465690f5ced15a backs Gateway responsibilities and consumer contracts. External Native nodes do not cite or prove Native implementation. Each read/control family negotiates required features. Current task facts, control failures, dated caches and transport observations remain distinct; Native alone owns lifecycle and accepted outcomes.",
+        "Source checkpoint 9f7e130b66ef7a9385eacf64d5caa26110d91e62 backs Gateway responsibilities and consumer contracts. External Native nodes do not cite or prove Native implementation. Each read/control family negotiates required features. Current task facts, control failures, dated caches and transport observations remain distinct; Native alone owns lifecycle and accepted outcomes.",
         "This candidate is not release-ready. Installed-provider continuation, native macOS, physical-network, Cloud-client and seven-day usability acceptance require separate evidence. Engineering gates, independent review and live acceptance require their own recorded proof; diagram validation proves none of them. docs/verification.md owns commands, results and limits."
       ]
     },

@@ -45,10 +45,12 @@ or metrics. Requested file names and bytes are authorized response data, not
 diagnostic output. Do not scan, classify, filter or redact requested content.
 Workspace and automatic OS temp scopes retain their containment when explicitly
 selected. Device scope uses normal account OS path semantics and byte-safe
-selectors without hidden filename/content exclusions. Access changes are checked
-before Start and each unreleased response; bytes already delivered cannot be
-recalled. Approved scopes are routing boundaries, never an OS sandbox for provider
-execution.
+selectors without hidden filename/content exclusions. Filesystem and selector
+reads recheck current profile access before Start and each unreleased response.
+Admission and existing-only recovery check current access through Start;
+historical task output retains its operation, root and configuration authority.
+Bytes already delivered cannot be recalled. Approved scopes are routing
+boundaries, never an OS sandbox for provider execution.
 
 New Gateway request versions select Native's unrestricted execution default;
 explicit modes and old request/continuation permissions retain their original

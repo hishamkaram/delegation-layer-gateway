@@ -11,7 +11,7 @@ See the maintained [component and operation-safety diagrams](../diagrams/README.
 | Owner | Writes | Readers | Invariant |
 | --- | --- | --- | --- |
 | Gateway registry | Enrollment, credentials, grants, routing correlations and reservations | MCP handlers, device transport, local admin | One durable request identity; no blind replay or authority inferred from a timeout |
-| SDK local profile / connector configuration | Access mode/revision, approved workspace paths/revisions, connection credentials and legacy alias pins | Embedded connector and public Native CLI wrapper | Committed access governs Start and unreleased output; new profiles default unrestricted, old profiles preserve prior restriction; historical task identity never changes with policy edits |
+| SDK local profile / connector configuration | Access mode/revision, approved workspace paths/revisions, connection credentials and legacy alias pins | Embedded connector and public Native CLI wrapper | Committed access guards cwd/execution Start and filesystem/selector output; new profiles default unrestricted, old profiles preserve prior restriction; historical task identity and task authority remain independent of profile policy edits |
 | Delegate | Filesystem selection/reads, provider support/defaults/validation, admission/refusal, tasks, supervision, cancellation and accepted results | Connector through versioned public interfaces | One execution authority; held directory custody through process start; accepted outcome and closure differ from transport success |
 | Identity provider | User authentication and access tokens | Gateway verifier | Principal comes from validated issuer/subject, never tool arguments or OAuth client ID |
 | Observability Recorder | Private audit attempts and fixed aggregate counters | Protected local admin and operator | Observations cannot authorize, settle reservations or replace Native outcomes |
@@ -132,9 +132,9 @@ workspaces and a dated pin-budget observation, not the retained project list.
 `resolve_project` uses an explicit device, workspace, relative directory and
 saved request ID. It starts no task and scans no filesystem tree. Same-ID replay
 returns the original binding; a changed selector conflicts. Gateway can advance
-the existing root-initialization phases through a narrowly bound owned-root
-port before first resolution; every transaction rechecks current ownership,
-regular credential and connection. This is not fleet-restore authority.
+admission-namespace initialization on an already observed Native root through a
+narrowly bound owned-root port before first resolution; every transaction rechecks
+current ownership, regular credential and connection. This is not fleet-restore authority.
 See [resolution orchestration](../internal/gateway/workspaces/resolve.go) and
 [owned-root checks](../internal/registry/owned_root.go).
 
@@ -243,9 +243,9 @@ incomplete storage never silently becomes a fresh instance. `gateway identity
 
 Registering a project binds its alias and exact context guards. It cannot choose
 an admission generation or make a root execution-ready. Registry owns eligibility
-once per device/root, shared by its aliases. New-root initialization records a
-durable session and generation before sending an expected-absent Delegate
-barrier. Complete canonical inventory, approval and guarded reopen must finish
+once per device/root, shared by its aliases. Initializing a new Gateway admission
+namespace on an observed Native root records a durable session and generation
+before sending an expected-absent Delegate barrier. Complete canonical inventory, approval and guarded reopen must finish
 before admission opens. Adding a root does not reset fleet credentials or grants.
 
 An interrupted initialization resumes its recorded phase and identity. An

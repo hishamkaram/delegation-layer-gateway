@@ -23,7 +23,7 @@ new device paths or read/control contracts. No task timeout, connection closure
 or missing evidence may be counted as success or Native lifetime closure.
 
 The [verification record](verification.md#december-4-native-parity-implementation-checkpoint)
-tracks immutable SDK S3 / Native A2 linkage, the failed full Native gate, bounded
+tracks immutable SDK S3 / Native A3 linkage, the failed full Native gate, bounded
 checks and the remaining repair/review work. Deployment and paid/live
 acceptance require the exact authorized environment and budget.
 

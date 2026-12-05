@@ -113,6 +113,13 @@ execution permission must fail before another provider execution. The retained
 summary must establish task/process closure and cleanup; an HTTP error or a
 closed socket does not establish either.
 
+The first G3/A3 actual-process attempt failed before provider execution: the
+parity controller parsed stdout from an enrollment command that writes its token
+to a file. The retained attempt count is zero. Its cleanup also reported an
+unconfirmed Native root/process disposition; those paths remain retained while
+the cause and supported cleanup are investigated. This attempt is not a parity
+pass, and controller repair plus independent review precede another run.
+
 This journey does not prove Codex unrestricted execution, provider interaction
 or continuation, installation defaults, native macOS, distinct networks, or
 actual ChatGPT/Claude Cloud behavior. Those require separate evidence.

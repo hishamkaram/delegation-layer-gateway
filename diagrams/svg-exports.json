@@ -19,7 +19,7 @@
       "method": "Production canonical SVG Auto export; saved with final newline",
       "format": "svg",
       "xmlParse": "pass",
-      "sourceHtmlSha256": "414e7c0f751554ada2d80252965166f8b713cab83a1538c89c8f8eaecb4749fe"
+      "sourceHtmlSha256": "463b1a21d71aee3dadc5c51c4704be0b7d0273ed091edf05f6ccfd2b378efd54"
     },
     {
       "artifact": "operation-safety.svg",
@@ -30,7 +30,7 @@
       "method": "Production canonical SVG Auto export; saved with final newline",
       "format": "svg",
       "xmlParse": "pass",
-      "sourceHtmlSha256": "2e3b9a1ddc1a3ae8719d1303809391a2376ecca4a438464027eaab56fd9e895c"
+      "sourceHtmlSha256": "7925f183c8e951cec6fbf643415ebd4bb4716acc4e4e87cb908fa1406ad88056"
     }
   ]
 }

@@ -1,7 +1,7 @@
 # Remote Delegate candidate diagrams
 
 The editable sources describe Gateway source checkpoint
-`32551c3c41396bb5bac600c68b465690f5ced15a`. The maintained renderer regenerates
+`9f7e130b66ef7a9385eacf64d5caa26110d91e62`. The maintained renderer regenerates
 HTML and canonical dual-theme Auto SVG exports from these sources. The
 hash-bound validation and visual-review records below describe the exact
 artifact checks and image inspection; they do not prove runtime acceptance.
@@ -44,7 +44,10 @@ successor and exact predecessor guards; omitted selection, brief and options
 inherit. Only budget/model/effort/output-silence overrides are accepted; Native
 decides saved-session eligibility. `dispatch_task` confirms the saved draft.
 New work checks current profile access and any selected workspace approval
-through CLI Start, then releases that lease before Wait. Native owns directory custody and
+through CLI Start, then releases that lease before Wait. Filesystem/selector
+output rechecks those access-sensitive guards. Historical task output retains
+operation/root/config guards and current Gateway authority; a profile mode flip
+alone does not hide already-authorized task facts. Native owns directory custody and
 canonical-path semantics; same-path replacement does not move a running cwd.
 See [the preparation contract](../docs/contracts.md#device-and-restricted-scope-preparation).
 
@@ -105,8 +108,10 @@ known attributed history rows retain their original operation authorization,
 and any denial rejects the entire page. EOF does not mean complete task history
 while Native indexing remains incomplete. Restore retains barrier,
 canonical inventory, mapping/drain and guarded reopen ordering. Recovery-only
-credentials cannot admit, resume or reopen. Scoped owned-root initialization
-does not bypass active fleet restore or acquire general administration authority.
+credentials cannot admit, resume or reopen. First-task preparation can initialize
+only the Gateway admission namespace on an already observed Native root;
+a missing root requires separate explicit Native setup. Namespace initialization does not bypass active fleet restore or
+acquire general administration authority.
 
 **This candidate is not release-ready.** The dated Linux actual-process
 filesystem and compact-dispatch literal-provider fixture proofs passed; later
@@ -162,34 +167,39 @@ The [validation summary](validation.json) binds the current source/HTML hashes
 and successful normal renderer/browser gates. [SVG receipts](svg-exports.json)
 bind each production canonical Auto export to its HTML. The
 [visual-review record](visual-review.json) binds the actual image inspection to
-checkpoint `32551c3c41396bb5bac600c68b465690f5ced15a` and current
-source/HTML/SVG hashes. Every prior semantic citation was read at G2; the updated
-55 nodes carry 128 checked source ranges.
+checkpoint `9f7e130b66ef7a9385eacf64d5caa26110d91e62` and current
+source/HTML/SVG hashes. The 55 nodes retain 128 source ranges from the G2 audit.
+All 53 cited source files are byte-identical at G3; the affected output-guard and
+admission-namespace paths were re-read for these wording corrections.
 
-All 36 recorded images were inspected in Chrome on Linux. Each HTML figure was
-reviewed at 1440×900 and 2048×1320 in light and dark themes. Overlapping
-2048×1320 page captures cover all nodes, relationships, every supporting card
-and the node indexes. The workflow needs page scrolling: its fixed navigation
-dock overlaps part of the restore row in the initial views; scrolled captures
-expose that row, the full routing row and legend. No label clipping or
-route-through-node collision was observed in the complete reviewed figure areas.
+This bounded wording refresh inspected 18 fresh images in Chrome on Linux.
+Overlapping 2048×1320 HTML page captures in both themes cover all 12 supporting
+cards, including the corrected historical-output and admission-namespace claims.
+No card text clipping was observed. The finalizer also reran its normal
+endpoint containment, readability and theme checks; initial HTML figure
+viewports were not re-inspected perceptually in this wording-only pass.
 
-The source explorer was inspected in both themes for six selected passports:
-`gateway`, `storeA`, `profileA`, `read-errors`, `read-facts` and `startguard`.
-Their source paths and ranges were visible; this does not cover every node
-passport or viewer interaction state. The long repository badge is abbreviated;
-the full checkpoint remains in the source data and supporting card.
+Both complete canonical Auto SVG figures were freshly inspected at 1600px wide
+under emulated light and dark themes. One 1100px-high capture covers the
+component figure; two overlapping captures cover the complete 1324px workflow
+figure, including every row and legend. All 55 figure nodes and 47 relationships
+were visible without observed label clipping or route-through-node collision.
+Both SVGs also match the prior exports byte-for-byte; the maintained receipts
+bind their fresh production export to the new HTML. SVG omits HTML title, cards
+and source explorer.
 
-Both standalone Auto SVG figures were reviewed at 1600px wide under emulated
-light and dark themes. One 1100px-high capture covers the component figure; two
-overlapping captures cover the complete 1324px workflow figure, including every
-row and legend. The maintained SVGs are the production canonical exports, not
-viewport screenshots. SVG omits the HTML title, cards and source explorer.
+The current `read-errors` source passport was inspected in both themes; all
+three source paths and ranges were visible. Other source-explorer states were
+not re-inspected. The earlier G2 36-image/six-passport review remains historical
+evidence for its recorded bytes, not blanket proof for the changed HTML. The
+current capture process produced 36 images; only the 18 listed in the review
+record are claimed as perceptually inspected.
 
-The review covers only those images, sizes, themes and Chrome on Linux. It is
-not an accessibility audit, other-platform proof or runtime acceptance. Keep
-JSON, HTML, SVG and byte-bound summaries together. Source JSON, HTML, SVG and
-render/export receipts stayed unchanged during visual inspection. Raw captures,
-metrics, failed authoring receipts and command records remain private ignored
-evidence. Root owns final integrated docs/check gates; diagram validation and
-visual review do not make the candidate release-ready.
+The workflow still requires page scrolling. This review covers only the listed
+images, sizes, themes and Chrome on Linux. It is not an accessibility audit,
+other-platform proof or runtime acceptance. Keep JSON, HTML, SVG and byte-bound
+summaries together. Source JSON, HTML, SVG and render/export receipts stayed
+unchanged during visual inspection. Raw captures, metrics, source comparisons,
+prior preimages and command records remain private ignored evidence. Root owns
+final integrated docs/check gates; diagram validation and visual review do not
+make the candidate release-ready.

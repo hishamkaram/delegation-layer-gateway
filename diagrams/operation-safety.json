@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:hishamkaram/delegation-layer-gateway.git",
-      "revision": "32551c3c41396bb5bac600c68b465690f5ced15a",
+      "revision": "9f7e130b66ef7a9385eacf64d5caa26110d91e62",
       "link_mode": "local-only"
     }
   },
@@ -1158,8 +1158,8 @@
       "dot": "cyan",
       "title": "Source-backed Gateway; external Native contract",
       "items": [
-        "Source checkpoint 32551c3c41396bb5bac600c68b465690f5ced15a backs Gateway nodes and Native consumer boundaries, not Native implementation. Native public contract version 1 and CLI schema_version:1 remain independent of WSS v3 negotiation; bootstrap/legacy compatibility does not enable new read/device-path families.",
-        "Normal unrestricted device selection requires no workspace registration or resolve_project alias. Optional workspace/temp selectors retain their restrictions. Reads are passive; first task preparation may initialize an owned root only through supported explicit phases. Current token scopes, owner policy, profile revision, connection, root and credential are rechecked. Legacy pins and strict historical identities retain their contracts.",
+        "Source checkpoint 9f7e130b66ef7a9385eacf64d5caa26110d91e62 backs Gateway nodes and Native consumer boundaries, not Native implementation. Native public contract version 1 and CLI schema_version:1 remain independent of WSS v3 negotiation; bootstrap/legacy compatibility does not enable new read/device-path families.",
+        "Normal unrestricted device selection requires no workspace registration or resolve_project alias. Optional workspace/temp selectors retain their restrictions. Reads are passive; first task preparation may initialize only the Gateway admission namespace on an already observed Native root. A missing root requires separate explicit Native setup. Selection checks current token scopes, owner policy, profile revision, connection, root and credential. Legacy pins and strict historical identities retain their contracts.",
         "prepare_dispatch resolves its stable client key before current paths, connectivity or random IDs. It freezes operation/task identity, selector and literal Native options with omission preserved. prepare_continuation binds one successor to the exact predecessor operation/task/spec/request and same Native context; omitted selection, brief and options inherit. Only budget/model/effort/output-silence overrides are accepted; Native alone decides continuation eligibility. dispatch_task confirms the retained draft; changed replay input conflicts.",
         "Native alone validates/defaults providers, models, effort, permissions, budgets and timeouts, and owns admission, sessions, lifecycle and accepted results. list_models explicitly obtains dated advisory facts; cached discovery cannot veto execution intent. New routing requires negotiated Native execution-option, project-hash and immutable Origin-binding support; continuation also requires its guarded feature. Missing support is an upgrade error. Fresh gateway-v2 defaults and each typed read family require negotiated Native support; missing persisted device-path readiness is an explicit setup error."
       ]

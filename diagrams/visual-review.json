@@ -1,81 +1,71 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-12-05T00:25:06.077702+00:00",
-  "repositoryRevision": "32551c3c41396bb5bac600c68b465690f5ced15a",
+  "reviewedAt": "2026-12-05T00:49:39.812739+00:00",
+  "repositoryRevision": "9f7e130b66ef7a9385eacf64d5caa26110d91e62",
   "reviewer": "Image-capable repository agent",
-  "method": "Pinned source-owned ChromeVisualBrowser plus the repository renderer process-group owner. All 36 recorded images were opened with view_image: HTML at both endpoint sizes/themes, overlapping page-scroll captures covering every card, six selected source passports in both themes, and complete canonical Auto SVG figures in both emulated themes.",
-  "captureStorage": "Raw captures, metrics, command records and failed renderer receipts remain ignored private evidence; maintained documentation includes no private capture paths.",
+  "method": "Pinned source-owned ChromeVisualBrowser plus existing repository process-group owner. Fresh captures were produced for current artifacts; 18 selected images were actually opened with view_image: complete HTML cards in both themes, complete canonical Auto SVG figures in both themes, and read-errors source passport in both themes. Other captured images are not claimed as perceptually inspected.",
+  "captureStorage": "Raw captures, metrics, command records, affected-source excerpts and prior preimages remain ignored private evidence. No private capture paths enter maintained links.",
   "sourceAudit": {
-    "previousCitationCount": 127,
+    "priorRevision": "32551c3c41396bb5bac600c68b465690f5ced15a",
     "currentCitationCount": 128,
     "nodeCount": 55,
-    "method": "Read every prior range at exact G2; corrected stale ranges and added immutable Native error-source/current output authorization evidence. Current source ranges validated by the repository-backed finalizer.",
-    "scope": "Gateway consumer boundaries only; no Native implementation claim"
+    "unchangedCitedSourceFiles": 53,
+    "method": "All 53 source files underlying the prior 128 citation ranges match their audited G2 SHA256 at G3. Re-read affected historical-output/publication/access and first-task namespace owner paths at exact G3. No node geometry, topology, labels or citation array changed.",
+    "scope": "Two confirmed wording findings and adjacent same claims only; no Native implementation proof."
+  },
+  "priorEvidence": {
+    "repositoryRevision": "32551c3c41396bb5bac600c68b465690f5ced15a",
+    "reviewRecordSha256": "4024484d43c1077956a6db3b8598b0e07ececd6cff78954dd03375a58244b795",
+    "scope": "Prior 36-image G2 review remains historical evidence for its exact recorded artifacts. Changed HTML was freshly captured and is not claimed to reuse the old HTML review. SVG byte identity is recorded; both SVGs were also freshly inspected in this pass.",
+    "svgByteIdentity": [
+      {
+        "path": "diagrams/components.svg",
+        "byteIdentical": true,
+        "before": "f14e445d3bf71211a1fa6dacf6562ec5fae22ed8bdf6928909488bf4e8eddf6b",
+        "after": "f14e445d3bf71211a1fa6dacf6562ec5fae22ed8bdf6928909488bf4e8eddf6b"
+      },
+      {
+        "path": "diagrams/operation-safety.svg",
+        "byteIdentical": true,
+        "before": "f525bebfb5a940ab92e6ac1020ccd5096510bf7626df17aef008c66b3715d5a7",
+        "after": "f525bebfb5a940ab92e6ac1020ccd5096510bf7626df17aef008c66b3715d5a7"
+      }
+    ]
   },
   "findings": [
-    "Both figures retain the separate Gateway Registry, local profile and Native authorities. All 13 component nodes/12 relationships and all 42 workflow nodes/35 relationships, across seven rows, were inspected in both themes. No label clipping or route-through-node collision observed in the complete reviewed figure areas.",
-    "The workflow HTML intentionally requires page scrolling. Its fixed navigation dock overlaps part of the restore row in the initial endpoint views; overlapping scroll captures expose that row, the complete routing row and legend. The standalone SVG figures contain no navigation dock.",
-    "All six supporting cards per diagram were inspected completely at 2048x1320 in both themes using overlapping scroll captures. Long source paths wrap inside card bounds. Current error context, history page authorization, access/recovery/defaults, Native publication versus full worker closure, transport bounds and proof limits remain visible.",
-    "Source explorer inspection covered gateway, storeA and profileA for components, and read-errors, read-facts and startguard for workflow, in both themes. Every selected passport source path and line range was visible. The repository badge intentionally abbreviates its long identity; the full revision is present in the source data and supporting card.",
-    "Canonical Auto SVG figures were opened at 1600px wide under both emulated themes. The component figure fits one 1100px capture; two overlapping captures cover the full 1324px workflow figure. All nodes, labels, routes and legends were inspected. Published SVGs are production Blob exports, not screenshots."
+    "Both corrected component captions distinguish current access revision/approval checks for cwd/execution Start and filesystem/selector output from historical task output governed by operation/root/config guards and current Gateway authority. The adjacent recovery caption names admission-namespace initialization on an observed root.",
+    "The workflow preparation card states that first preparation initializes only the Gateway admission namespace on an already observed Native root. Missing Native root requires separate explicit setup. Both themes show the complete changed statements without clipping.",
+    "All six supporting cards per diagram were inspected completely through overlapping 2048x1320 page captures in both themes. Long source paths wrap inside card bounds. No card text clipping observed.",
+    "Both canonical Auto SVG figures were freshly inspected at 1600px wide under both emulated themes. All 13 components/12 relationships and all 42 workflow nodes/35relationships across seven rows, including the legend, were visible in the complete one/two-capture figures. No label clipping or route-through-node collision observed.",
+    "The current read-errors semantic passport was inspected in both themes; its three source paths/ranges were visible. No broader current source-explorer interaction claim is made."
   ],
   "limitations": [
-    "Perceptual judgment covers the 36 listed images, Chrome158.0.8127.88 on Linux and the recorded sizes/themes. No accessibility, other-browser, macOS or mobile-quality audit is claimed.",
-    "All figure nodes/relationships and supporting cards were inspected; interactive source explorer inspection covers six selected passports, not every node passport, relationship-list scroll position or other viewer interaction state.",
-    "Workflow HTML is not completely visible in one initial viewport. Standalone SVG omits the HTML title, cards and source explorer; preserve HTML/JSON alongside it.",
-    "Diagram validation and visual review establish no Gateway/Native runtime, provider execution/continuation, physical-device/network, Cloud-client, seven-day usability or release acceptance. Engineering gates and live acceptance require separate evidence."
+    "Fresh perceptual review covers the 18 listed images, Chrome on Linux and recorded sizes/themes. The capture process produced 36 images, but the 18 unlisted images are not claimed as inspected.",
+    "HTML endpoint containment/theme checks were rerun automatically by the finalizer. Initial HTML figure viewport appearance was not re-inspected in this bounded wording pass. Workflow document scrolling remains required; standalone SVG contains no navigation dock.",
+    "Current source-explorer visual inspection covers read-errors only. Prior G2 six-passport inspection is historical, not blanket proof for changed current HTML.",
+    "SVG omits HTML title, cards and source explorer. No accessibility, other-browser, macOS/mobile or runtime/provider/network/cloud/seven-day/release acceptance is established. Root owns integrated engineering/docs/live evidence."
   ],
   "diagrams": [
     {
       "id": "components",
       "source": {
         "path": "components.json",
-        "sha256": "46d1c08da1f7e62b6afbc9110ccdbf9be44b643d1b645e800ee9c1b013ecc552",
-        "bytes": 18858
+        "sha256": "217032b3feb42f198e2b26daf4a9bd67890376e00184e888b28b26428dee1780",
+        "bytes": 19092
       },
       "html": {
         "path": "components.html",
-        "sha256": "414e7c0f751554ada2d80252965166f8b713cab83a1538c89c8f8eaecb4749fe",
-        "bytes": 847784
+        "sha256": "463b1a21d71aee3dadc5c51c4704be0b7d0273ed091edf05f6ccfd2b378efd54",
+        "bytes": 848018
       },
       "svg": {
         "path": "components.svg",
         "sha256": "f14e445d3bf71211a1fa6dacf6562ec5fae22ed8bdf6928909488bf4e8eddf6b",
         "bytes": 189054
       },
-      "visualReview": "passed",
+      "visualReview": "passed within recorded bounded scope",
       "visualCorrectionRounds": 0,
       "captures": [
-        {
-          "id": "html-1440x900-light",
-          "theme": "light",
-          "width": 1440,
-          "height": 900,
-          "kind": "html-initial",
-          "sha256": "4d8f8be36ca0c5d6c0d7e7a0e886f4769d21badf0d684ee213cc00ad30e51ff5",
-          "bytes": 147381,
-          "imageInspected": true
-        },
-        {
-          "id": "html-1440x900-dark",
-          "theme": "dark",
-          "width": 1440,
-          "height": 900,
-          "kind": "html-initial",
-          "sha256": "bd81f93d6ac71ffb6a5a68b2d115992f0fd3b7dc84f92c7e80813e96748acfe1",
-          "bytes": 160357,
-          "imageInspected": true
-        },
-        {
-          "id": "html-2048x1320-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "html-initial",
-          "sha256": "df5da02d926167d48b13a2869b6b1a0f272047652ff428f6f6eba5f3bfad220b",
-          "bytes": 254204,
-          "imageInspected": true
-        },
         {
           "id": "html-scroll-1050-light",
           "theme": "light",
@@ -83,8 +73,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 1050,
-          "sha256": "b445165504db8d2a974976c3d75db5dfb38b332efae71cc09634b6e5059b7733",
-          "bytes": 431460,
+          "sha256": "541976698a6f0359fd8de19b071ec1a66c64fe6173619e1b50fb9c50b89bf446",
+          "bytes": 443688,
           "imageInspected": true
         },
         {
@@ -93,52 +83,9 @@
           "width": 2048,
           "height": 1320,
           "kind": "html-scroll",
-          "scrollY": 1423,
-          "sha256": "23739f217069bf40887c4d0503a62059396a4369f7ae45b730334371de07a69f",
-          "bytes": 363823,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-gateway-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "gateway",
-          "sha256": "eb2797292159cd05385d003c1401704907ff94a58cf67577bad7060bb2f33013",
-          "bytes": 68493,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-storeA-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "storeA",
-          "sha256": "3c0c77a0548c3b4df33b3e6943112aea25db540f9cd47a6d31ddcdd91b3ffbc7",
-          "bytes": 61818,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-profileA-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "profileA",
-          "sha256": "29ec5dee25c0cf1d9c58ba527afe91f5eccb6871fd0826062cf536db79bba4c4",
-          "bytes": 58594,
-          "imageInspected": true
-        },
-        {
-          "id": "html-2048x1320-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "html-initial",
-          "sha256": "33f12f35cc0712b5cb3f5f91eb21591502b75c7da40d4fa8d91b95866c4d7589",
-          "bytes": 279460,
+          "scrollY": 1464,
+          "sha256": "f717f137435e5cf0651b87d5de24657baf62833c80e7d7751638f93578e85883",
+          "bytes": 358865,
           "imageInspected": true
         },
         {
@@ -148,8 +95,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 1050,
-          "sha256": "9ed02bfed7c08953da5ba93a67d7029ebbb514a86817bf8129ba62ba03675c48",
-          "bytes": 439309,
+          "sha256": "5167411b77f2fbec7a8f8baace573ea14c4328cec4bc10d935bd4ed72704c64a",
+          "bytes": 452089,
           "imageInspected": true
         },
         {
@@ -158,42 +105,9 @@
           "width": 2048,
           "height": 1320,
           "kind": "html-scroll",
-          "scrollY": 1423,
-          "sha256": "b6dcad761e61c3f02814e0479109ad030630ace52200bc6183060f7594be79da",
-          "bytes": 370367,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-gateway-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "gateway",
-          "sha256": "fcad19a54bb9f28d1443e235474ad74e199f156870bc5c8e7d1d2c78e85aede7",
-          "bytes": 67353,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-storeA-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "storeA",
-          "sha256": "919e0acecdfbf8e0aacc0a0a088b276a5b98006c8d4ba44a67ff177b3db0785e",
-          "bytes": 59489,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-profileA-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "profileA",
-          "sha256": "2f69693a6eaf826781119a5ad50797a4e80e49f86def954bb230b2b169f92676",
-          "bytes": 56291,
+          "scrollY": 1464,
+          "sha256": "5a125a3b3b87496212d877a1d9bd40dd3d845ab0fdbac2d27b41364f501be7c6",
+          "bytes": 365334,
           "imageInspected": true
         },
         {
@@ -224,52 +138,22 @@
       "id": "operation-safety",
       "source": {
         "path": "operation-safety.json",
-        "sha256": "9721c3b52a3fbef1476524457360915461a492553c62be05d9d28fa7189e5fa7",
-        "bytes": 35463
+        "sha256": "18c6454ed07101b12efdb929968f766e70a405bfb781388606365b999e6fe983",
+        "bytes": 35541
       },
       "html": {
         "path": "operation-safety.html",
-        "sha256": "2e3b9a1ddc1a3ae8719d1303809391a2376ecca4a438464027eaab56fd9e895c",
-        "bytes": 894756
+        "sha256": "7925f183c8e951cec6fbf643415ebd4bb4716acc4e4e87cb908fa1406ad88056",
+        "bytes": 894834
       },
       "svg": {
         "path": "operation-safety.svg",
         "sha256": "f525bebfb5a940ab92e6ac1020ccd5096510bf7626df17aef008c66b3715d5a7",
         "bytes": 257516
       },
-      "visualReview": "passed",
+      "visualReview": "passed within recorded bounded scope",
       "visualCorrectionRounds": 0,
       "captures": [
-        {
-          "id": "html-1440x900-light",
-          "theme": "light",
-          "width": 1440,
-          "height": 900,
-          "kind": "html-initial",
-          "sha256": "f29cb398cfb63beb3fff8c816daf716f9783e76b5b29f1245eabd4ef08d2f5f7",
-          "bytes": 242723,
-          "imageInspected": true
-        },
-        {
-          "id": "html-1440x900-dark",
-          "theme": "dark",
-          "width": 1440,
-          "height": 900,
-          "kind": "html-initial",
-          "sha256": "90e15b66f71e0be29c28c8aa45c8a181eccbc69a7884f6cabd42c7762f2cd6a7",
-          "bytes": 279330,
-          "imageInspected": true
-        },
-        {
-          "id": "html-2048x1320-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "html-initial",
-          "sha256": "bec91a6f8068ae8475904179b531ce575df73db5ac8f8bee85122db04ccb562d",
-          "bytes": 327023,
-          "imageInspected": true
-        },
         {
           "id": "html-scroll-1050-light",
           "theme": "light",
@@ -277,8 +161,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 1050,
-          "sha256": "0cd649f8289779f6e20cc6a264cd3eddeb7330ca1fc75a782c392dac626a8dbf",
-          "bytes": 422957,
+          "sha256": "a93eb5a07672f2285e2bb8891c893ffb7932867122c59583c99652e7fb2a4941",
+          "bytes": 426576,
           "imageInspected": true
         },
         {
@@ -288,8 +172,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 2100,
-          "sha256": "570b4b3ceac94063042e87542e2e46830e95b6e83a8590aec916d56b86b8e0b4",
-          "bytes": 386486,
+          "sha256": "a003824d14a188324519f49df449730afecc6390492161a3b7489545b2c06883",
+          "bytes": 393677,
           "imageInspected": true
         },
         {
@@ -298,9 +182,9 @@
           "width": 2048,
           "height": 1320,
           "kind": "html-scroll",
-          "scrollY": 2359,
-          "sha256": "ba4b68006ed6414c9c6db4d2408daba0ec94b1834f819fc989ad0fa7c8540488",
-          "bytes": 329877,
+          "scrollY": 2400,
+          "sha256": "ba60fb11ac0b4ceebe96c4799469eb67606a5106d9e1f32041debfe833053c19",
+          "bytes": 317285,
           "imageInspected": true
         },
         {
@@ -310,40 +194,8 @@
           "height": 1320,
           "kind": "passport",
           "selected": "read-errors",
-          "sha256": "dddc3337f9c7b1492121aff4578c4c98691382961f5e06cd0b4d4577900255c6",
-          "bytes": 67556,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-read-facts-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "read-facts",
-          "sha256": "05348bdf70c31779c0cdc8160b6bea06b41b91e0227fa9037565f7624a45e3e1",
-          "bytes": 63388,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-startguard-light",
-          "theme": "light",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "startguard",
-          "sha256": "a7abea689138cd964a4fb1926613207eab1a5e3d1d373509a6bfdfe4e49a8f55",
-          "bytes": 59058,
-          "imageInspected": true
-        },
-        {
-          "id": "html-2048x1320-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "html-initial",
-          "sha256": "7729f1670d43fde4bae1ec33eb9425e5aa47fd134c69e13c1a189447220ea128",
-          "bytes": 373429,
+          "sha256": "c3cf32c4c3a3bc1eb435e2a7aeae9d9fc0ba654bd481c40a4e7010e738b2b549",
+          "bytes": 67492,
           "imageInspected": true
         },
         {
@@ -353,8 +205,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 1050,
-          "sha256": "294fd5a0c52a265e0fb7b7a147eb8519396603e5bebae632ce8cd9fc51e4e055",
-          "bytes": 450255,
+          "sha256": "d9a9c5e6279c664386ff53cb48ce045e135ccebe76de69909a22749022d8f2ec",
+          "bytes": 453249,
           "imageInspected": true
         },
         {
@@ -364,8 +216,8 @@
           "height": 1320,
           "kind": "html-scroll",
           "scrollY": 2100,
-          "sha256": "126599a64760dfc1cd3b95511d8a64866469d2affd46ddd6f588164885f75ba0",
-          "bytes": 393318,
+          "sha256": "1218aeddcb7789f45dd97a7b356df8f3379da159756c20a4c29af29251300979",
+          "bytes": 399830,
           "imageInspected": true
         },
         {
@@ -374,9 +226,9 @@
           "width": 2048,
           "height": 1320,
           "kind": "html-scroll",
-          "scrollY": 2359,
-          "sha256": "e23a7bd91c691c36b2f8f003b3d28bfba0dc7fab3f4a8ed52a67066cd90d2441",
-          "bytes": 335749,
+          "scrollY": 2400,
+          "sha256": "9784a53542f735b5e6d736dab456dcf5f503364987d70c5ba1238ab9ab8cdf7b",
+          "bytes": 322335,
           "imageInspected": true
         },
         {
@@ -386,30 +238,8 @@
           "height": 1320,
           "kind": "passport",
           "selected": "read-errors",
-          "sha256": "04e87e58df317c7b155b509dd1332f3ff66afd4c4e83cfbcbd6b189af3b270f2",
-          "bytes": 65210,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-read-facts-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "read-facts",
-          "sha256": "9931a229db5b8298f531e67ec282ddb69fbecaf89ea7feed93395b0c1fd8b3fa",
-          "bytes": 60964,
-          "imageInspected": true
-        },
-        {
-          "id": "passport-startguard-dark",
-          "theme": "dark",
-          "width": 2048,
-          "height": 1320,
-          "kind": "passport",
-          "selected": "startguard",
-          "sha256": "4ee439e59967230ad3d628b2213895e0990cc28bf8b0541bd914ad5258a200f6",
-          "bytes": 55809,
+          "sha256": "9f6775cda329fdce2fd7fd3fee3a2798fae59a9d1a886e5767cc07d71aac4593",
+          "bytes": 65208,
           "imageInspected": true
         },
         {
