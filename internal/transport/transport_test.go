@@ -136,7 +136,7 @@ func newVersionFixture(t *testing.T, settings Settings, enableV2 bool) *fixture 
 	}
 	t.Cleanup(func() {
 		if closeErr := hub.Close(); closeErr != nil {
-			t.Error(closeErr)
+			reportFixtureCloseFailure(t, closeErr)
 		}
 	})
 	roots := x509.NewCertPool()
@@ -170,7 +170,7 @@ func (f *fixture) dial(t *testing.T) *Client {
 	}
 	t.Cleanup(func() {
 		if closeErr := client.Close(); closeErr != nil {
-			t.Error(closeErr)
+			reportFixtureCloseFailure(t, closeErr)
 		}
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -200,6 +200,17 @@ func requireError(t *testing.T, err, want error) {
 	if !errors.Is(err, want) {
 		t.Fatalf("error=%v, want %v", err, want)
 	}
+}
+
+func reportFixtureCloseFailure(t *testing.T, err error) {
+	t.Helper()
+	var wrapped *Error
+	if errors.As(err, &wrapped) {
+		// These controlled loopback fixtures carry no user data. Preserve the
+		// public classification and expose the close cause that it conceals.
+		t.Logf("loopback close diagnostic: wrapper=%T (%v); cause=%T (%v)", err, err, wrapped.cause, wrapped.cause)
+	}
+	t.Error(err)
 }
 
 func TestReservedFrameWaitsForPublishAndCorrelatesReply(t *testing.T) {
