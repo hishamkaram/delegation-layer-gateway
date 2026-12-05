@@ -9,10 +9,17 @@ import (
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
-// Registration owns this derived schema. FileEntry's custom encoder preserves
-// the legacy relative key (including empty values) and omits it for device paths.
-// TypeSchemas clones this fresh, closed entry shape into list and inspect output.
-func filesystemOutputSchemaOptions(tool string) (*jsonschema.ForOptions, error) {
+// Registration owns these fresh schema options. Native task byte ranges use
+// encoding/json's base64 string (or null for nil), rather than a JSON array.
+// TypeSchemas clones schema nodes into each immutable tool output schema.
+func outputSchemaOptions[Out any](tool string) (*jsonschema.ForOptions, error) {
+	if reflect.TypeFor[Out]() == reflect.TypeFor[NativeTaskData]() {
+		return &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+			reflect.TypeFor[[]byte](): {Types: []string{"null", "string"}},
+		}}, nil
+	}
+	// FileEntry's custom encoder retains the legacy relative key (including
+	// empty values) and omits it for device paths.
 	switch tool {
 	case "list_directory", "read_file", "inspect_git":
 	default:

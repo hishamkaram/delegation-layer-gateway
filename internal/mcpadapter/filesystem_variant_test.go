@@ -184,7 +184,7 @@ func filesystemBodyWithEntryFault(t *testing.T, tool, fault string) json.RawMess
 	return args(t, body)
 }
 
-func filesystemOutputValidator(t *testing.T, f *fixture, name string) *jsonschema.Resolved {
+func registeredOutputValidator(t *testing.T, f *fixture, name string) *jsonschema.Resolved {
 	t.Helper()
 	listed, err := f.session(t, "alice").ListTools(t.Context(), nil)
 	check(t, err)
@@ -196,7 +196,7 @@ func filesystemOutputValidator(t *testing.T, f *fixture, name string) *jsonschem
 			return checked(t, resolved, resolveErr)
 		}
 	}
-	t.Fatal("filesystem tool missing")
+	t.Fatal("registered tool missing")
 	return nil
 }
 
@@ -205,7 +205,7 @@ func TestFilesystemOutputSchemaRejectsMissingDualAndUnknownEntryKeys(t *testing.
 		return protocol.FilesystemResponse{}, nil
 	})
 	for _, tool := range []string{"list_directory", "inspect_git"} {
-		schema := filesystemOutputValidator(t, f, tool)
+		schema := registeredOutputValidator(t, f, tool)
 		for _, fault := range []string{"missing relative", "dual", "unknown"} {
 			t.Run(tool+"/"+fault, func(t *testing.T) {
 				invalid := filesystemBodyWithEntryFault(t, tool, fault)
@@ -224,8 +224,11 @@ func TestFilesystemOutputSchemaOptionsOwnTheirSchemaNodes(t *testing.T) {
 	check(t, err)
 	before := args(t, baseline)
 	for _, tool := range []string{"list_directory", "inspect_git"} {
-		options, optionsErr := filesystemOutputSchemaOptions(tool)
+		options, optionsErr := outputSchemaOptions[protocol.FilesystemResponse](tool)
 		check(t, optionsErr)
+		if len(options.TypeSchemas) != 1 || options.TypeSchemas[reflect.TypeFor[[]byte]()] != nil {
+			t.Fatal("Native task byte override escaped into filesystem metadata")
+		}
 		schema, schemaErr := jsonschema.For[Envelope[protocol.FilesystemResponse]](options)
 		check(t, schemaErr)
 		// ForOptions clones schema nodes, with scalar slices kept read-only.
@@ -234,15 +237,15 @@ func TestFilesystemOutputSchemaOptionsOwnTheirSchemaNodes(t *testing.T) {
 		options.TypeSchemas[reflect.TypeFor[protocol.FileEntry]()].OneOf[0].Required = []string{"discarded-source"}
 		resolved, resolveErr := schema.Resolve(nil)
 		check(t, resolveErr)
-		for _, device := range []bool{false, true} {
-			response := nativeFilesystemVariant(device, false, protocol.ListDirectory)
+		for _, variant := range []struct{ device, emptyLegacy bool }{{}, {device: true}, {emptyLegacy: true}} {
+			response := nativeFilesystemVariant(variant.device, variant.emptyLegacy, protocol.ListDirectory)
 			if !validJSON(resolved, args(t, Envelope[protocol.FilesystemResponse]{Data: &response})) {
 				t.Fatal("discarded schema source mutated a derived output schema")
 			}
 		}
 		t.Logf("filesystem output schema metadata bytes: default=%d variant=%d", len(before), len(args(t, schema)))
 	}
-	options, err := filesystemOutputSchemaOptions("get_native_task")
+	options, err := outputSchemaOptions[protocol.FilesystemResponse]("get_native_task")
 	if err != nil || options != nil {
 		t.Fatal("filesystem schema override escaped its registered tools", err)
 	}
