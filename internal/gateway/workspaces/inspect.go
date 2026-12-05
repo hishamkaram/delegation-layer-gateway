@@ -50,7 +50,7 @@ func (s *Service) InspectProject(ctx context.Context, actor domain.Actor, destin
 			return s.options.Store.CheckResolvedProject(call, actor, domain.ProjectResolutionPin{Request: id, Binding: live, Pin: pin, Now: s.options.Now()}, scope)
 		},
 		Validate: func(reply protocol.Reply, _ domain.Transmission) error {
-			if protocol.DecodeStrict(reply.Body, &capability, protocol.MaxFrameBytes) != nil || capability.Validate() != nil || fromWire(capability.Project) != pin {
+			if protocol.DecodeReplyBody(reply.Body, &capability, protocol.WireVersion3, reply.Operation) != nil || capability.Validate() != nil || fromWire(capability.Project) != pin {
 				return domain.Reject(domain.EvidenceInvalid)
 			}
 			return nil

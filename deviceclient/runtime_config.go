@@ -62,7 +62,7 @@ func newRuntimeConfiguration(directory string, p profile) (runtimeConfiguration,
 	if _, err = result.DeviceRoots(); err != nil {
 		return runtimeConfiguration{}, err
 	}
-	result.adapter = connector.Config{Executable: p.DelegateExecutable, TemporaryDirectory: temporary, GatewayID: domain.GatewayID(p.Descriptor.GatewayID), ProjectStore: newProfileProjects(directory), ControlTimeout: connector.DefaultControlTimeout}
+	result.adapter = connector.Config{Executable: p.DelegateExecutable, TemporaryDirectory: temporary, GatewayID: domain.GatewayID(p.Descriptor.GatewayID), ProjectStore: newProfileProjects(directory), NativeParity: true, ControlTimeout: connector.DefaultControlTimeout}
 	return result, nil
 }
 func (c *runtimeConfiguration) Adapter() connector.Config { return c.adapter }

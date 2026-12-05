@@ -3,6 +3,7 @@ package connector
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,11 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
 func helperModels(flags map[string]string, state helperState) int {
-	if flags["cwd"] != "" || flags["expected-root"] != strings.Repeat("a", 64) || flags["expected-workspace-file"] == "" || flags["relative-project"] == "" || flags["control-timeout"] != "" {
+	if !validHelperModelFlags(flags) {
 		return 91
 	}
 	var response map[string]any
@@ -30,6 +32,16 @@ func helperModels(flags map[string]string, state helperState) int {
 		return code
 	}
 	return state.ModelsExit
+}
+
+func validHelperModelFlags(flags map[string]string) bool {
+	if flags["expected-root"] != strings.Repeat("a", 64) || flags["control-timeout"] != "" {
+		return false
+	}
+	if flags["device-path"] == "true" {
+		return flags["cwd"] != "" && flags["expected-workspace-file"] == "" && flags["relative-project"] == ""
+	}
+	return flags["cwd"] == "" && flags["expected-workspace-file"] != "" && flags["relative-project"] != ""
 }
 
 func newModelsFixture(t *testing.T) (*fixture, *workspaceTestStore, protocol.ModelQuery) {
@@ -308,5 +320,55 @@ func TestHistoricalAutomaticTaskControlsNeverReopenNativeScope(t *testing.T) {
 		if call.Command == "filesystem" || flags["cwd"] != "" || flags["expected-workspace"] != "" {
 			t.Fatal("historical task control reopened a current automatic scope")
 		}
+	}
+}
+
+func TestDeviceModelsCursorCommitsExactSelectorAndAccessRevision(t *testing.T) {
+	query := protocol.ModelQuery{Selection: protocol.FileSelection{Version: 2, ScopeID: protocol.DeviceFilesystemScope, AbsolutePath: "/one/../selected", AccessRevision: 3}, Provider: "actual-provider", Limit: 1}
+	r := request{command: protocol.Command{Root: protocol.WireContextGuard("root")}, models: &query, scoped: &scopedRequest{selection: query.Selection}}
+	catalog := nativeModelCatalog{Status: "available", ReasonCode: "discovered", Source: "actual Native", Complete: true, Models: []protocol.ModelFact{{ID: "alpha"}, {ID: "beta"}}}
+	first, err := r.modelPage(catalog, time.Now())
+	if err != nil || first.EOF || first.NextCursor == "" {
+		t.Fatal("first model transfer page failed", err)
+	}
+	query.Cursor = first.NextCursor
+	if next, nextErr := r.modelPage(catalog, time.Now()); nextErr != nil || !next.EOF || len(next.Models) != 1 || next.Models[0].ID != "beta" {
+		t.Fatal("same-selector continuation failed", nextErr)
+	}
+	query.Selection.AbsolutePath = "/other"
+	if _, err = r.modelPage(catalog, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Fatal("model cursor crossed device paths", err)
+	}
+	query.Selection.AbsolutePath = "/one/../selected"
+	query.Selection.AccessRevision++
+	if _, err = r.modelPage(catalog, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Fatal("model cursor crossed access policy revisions", err)
+	}
+}
+
+func TestDeviceModelsPassesExactByteCwdToNative(t *testing.T) {
+	f, store, query := newModelsFixture(t)
+	store.state.Access = domain.AccessPolicy{Mode: domain.AccessUnrestricted, Revision: 3}
+	f.state.Features = append(f.state.Features, protocol.FeatureDeviceFilesystem, protocol.FeatureDevicePathContext, protocol.FeatureBytePath)
+	f.writeState()
+	cwd := []byte("/absolute/nonutf8-\xff/../selected")
+	query.Selection = protocol.FileSelection{Version: 2, ScopeID: protocol.DeviceFilesystemScope, AbsolutePathBase64: base64.StdEncoding.EncodeToString(cwd), AccessRevision: 3}
+	page := readModelPage(t, query, f.adapter.Execute(t.Context(), modelCommand(t, f, query)))
+	if len(page.Models) != 1 {
+		t.Fatal("device model catalog page empty")
+	}
+	found := false
+	for _, call := range f.calls() {
+		if call.Command != "models" {
+			continue
+		}
+		found = true
+		flags, _, _, _ := helperArguments(call.Args)
+		if call.CwdBase64 != query.Selection.AbsolutePathBase64 || flags["device-path"] != "true" || flags["expected-workspace-file"] != "" || flags["relative-project"] != "" {
+			t.Fatal("byte cwd normalized or mixed with workspace selector")
+		}
+	}
+	if !found {
+		t.Fatal("device discovery never reached Native")
 	}
 }

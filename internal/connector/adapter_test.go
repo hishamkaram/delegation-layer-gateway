@@ -61,7 +61,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) writeState() {
 	f.t.Helper()
-	data, err := json.Marshal(f.state)
+	data, err := protocol.Encode(f.state, protocol.MaxFrameBytesV3)
 	if err != nil {
 		f.t.Fatal(err)
 	}

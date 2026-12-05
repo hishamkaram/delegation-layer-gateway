@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -32,6 +33,9 @@ func savedWorkspaceProjectionFixture(t *testing.T, operation protocol.Operation)
 		task.SpecSHA256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 		body = encoded(t, protocol.TaskControl{Task: task})
 		store.mu.Lock()
+		if operation == protocol.ResumeExisting {
+			store.state.Access = domain.AccessPolicy{Mode: domain.AccessUnrestricted, Revision: 1}
+		}
 		store.state.Workspaces = nil
 		store.mu.Unlock()
 		if err := os.Remove(f.config.Projects[0].Directory); err != nil {

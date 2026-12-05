@@ -90,7 +90,7 @@ func (d *Drainer) observe(ctx context.Context, input DrainRequest, view domain.A
 	if view.Correlation != nil && view.Correlation.Operation != view.Binding.Origin.Operation {
 		return view, domain.Reject(domain.EvidenceInvalid)
 	}
-	compact := view.Correlation != nil && view.Correlation.RequestVersion == domain.CompactRequestVersion
+	compact := view.Correlation != nil && domain.CompactVersion(view.Correlation.RequestVersion)
 	if compact && input.Route != view.Correlation.Destination {
 		return view, domain.Reject(domain.Conflict)
 	}
@@ -186,7 +186,7 @@ func drainBinding(binding domain.AdministrativeTaskBinding) (protocol.TaskBindin
 
 func drainObservation(reply protocol.Reply, view domain.AdministrativeTaskView, now time.Time) (domain.DelegateObservation, error) {
 	var observation protocol.TaskObservation
-	if protocol.DecodeStrict(reply.Body, &observation, protocol.MaxFrameBytes) != nil || observation.Validate() != nil {
+	if protocol.DecodeReplyBody(reply.Body, &observation, protocol.WireVersion3, reply.Operation) != nil || observation.Validate() != nil {
 		return domain.DelegateObservation{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	want, err := drainBinding(view.Binding)

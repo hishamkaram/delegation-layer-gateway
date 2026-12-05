@@ -31,6 +31,11 @@ type request struct {
 	reopen          *protocol.OriginReopenRequest
 	workspace       *workspaceRequest
 	resolution      *protocol.ResolveProjectRequest
+	nativeTask      *protocol.NativeTaskQuery
+	nativeCatalog   *protocol.NativeCatalogQuery
+	interaction     *protocol.InteractionControl
+	readAccess      domain.AccessPolicy
+	owner           *controlOwner
 }
 
 func decodeRequest(cfg *configuration, command protocol.Command) (request, error) {
@@ -56,6 +61,14 @@ func decodeRequest(cfg *configuration, command protocol.Command) (request, error
 
 func (r *request) decodeBody() error {
 	switch r.command.Operation {
+	case protocol.ReplyInteraction, protocol.SteerInteraction:
+		var body protocol.InteractionControl
+		if protocol.DecodeStrictVersion(r.command.Body, &body, protocol.MaxFrameBytes, protocol.WireVersion3) != nil || body.ValidateFor(r.command.Operation) != nil {
+			return ErrEvidence
+		}
+		r.interaction = &body
+		r.task = body.Task
+		return nil
 	case protocol.Admit:
 		return r.decodeAdmission()
 	case protocol.Continue:
@@ -74,7 +87,7 @@ func (r *request) decodeBody() error {
 		return r.decodeInventory()
 	case protocol.OriginReopen:
 		return r.decodeReopen()
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ResolveProject:
 		return ErrEvidence // Decoded separately before root/project lookup.
 	default:
 		return ErrEvidence
@@ -202,12 +215,16 @@ func (r request) common(ctx context.Context, command string, arguments ...string
 	if duration <= 0 {
 		return invocation{}, ErrPending
 	}
-	if command == "filesystem" {
+	if command == "filesystem" || command == "task-read" || command == "native-read" {
 		duration = min(duration, protocol.MaxTTL)
 	}
 	args := append([]string{command}, arguments...)
+	probe := command == "context" && r.config.NativeParity
+	if probe {
+		args = append(args, "--include-native-features")
+	}
 	args = append(args, "--root", r.project.Root, "--json", "--control-timeout", duration.String())
-	return invocation{command: command, args: args, config: r.config}, nil
+	return invocation{command: command, args: args, config: r.config, nativeFeatureProbe: probe || command == "status" && r.config.NativeParity}, nil
 }
 
 func (r request) guarded(ctx context.Context, owner *controlOwner, command string, extra ...string) (invocation, error) {
@@ -224,7 +241,7 @@ func (r request) guarded(ctx context.Context, owner *controlOwner, command strin
 		flag = "--origin"
 	}
 	projectFlag, projectGuard := "--expected-project", r.project.ProjectToken
-	if r.task.Route.Version == 1 && command != "dispatch" && r.command.Operation != protocol.ResumeExisting {
+	if r.task.Route.OperationOwned() && command != "dispatch" && r.command.Operation != protocol.ResumeExisting {
 		projectFlag, projectGuard = "--expected-project-sha256", strings.TrimPrefix(r.task.Context.Project, "ctx1_")
 	}
 	args := []string{r.task.TaskID, "--expected-root", r.project.RootToken, projectFlag, projectGuard, flag, file}
@@ -236,20 +253,32 @@ func (r request) guarded(ctx context.Context, owner *controlOwner, command strin
 		args = append(args, "--expected-spec-sha256", r.task.SpecSHA256)
 	}
 	args = append(args, extra...)
-	if r.task.Route.Version == 1 {
+	return r.common(ctx, command, r.constraintArguments(command, args)...)
+}
+
+func (r request) constraintArguments(command string, args []string) []string {
+	if r.task.Route.OperationOwned() {
 		args = append(args, "--include-workspace-constraint")
 	}
 	if r.scoped != nil && (command == "dispatch" || r.command.Operation == protocol.ResumeExisting) && r.scoped.scope.ExpectedWorkspace != "" {
 		args = append(args, "--expected-workspace", r.scoped.scope.ExpectedWorkspace, "--relative-project", r.scoped.selection.RelativePath)
 	}
+	if r.task.Route.Selection.Device() && (command == "dispatch" || r.command.Operation == protocol.ResumeExisting) {
+		args = append(args, "--device-path")
+	}
 	if r.workspace != nil {
 		args = append(args, "--expected-workspace", r.workspace.pin.WorkspaceContext, "--relative-project", r.workspace.pin.Request.RelativePath)
 	}
-	return r.common(ctx, command, args...)
+	return args
 }
 
 func (r request) invocation(ctx context.Context, owner *controlOwner) (invocation, error) {
+	if r.command.Operation.Administrative() {
+		return r.originInvocation(ctx)
+	}
 	switch r.command.Operation {
+	case protocol.ReplyInteraction, protocol.SteerInteraction:
+		return r.interactionInvocation(ctx, owner)
 	case protocol.ContextInspect:
 		return r.inspectionInvocation(ctx)
 	case protocol.Admit:
@@ -263,24 +292,38 @@ func (r request) invocation(ctx context.Context, owner *controlOwner) (invocatio
 	case protocol.FenceAbsent:
 		return r.guarded(ctx, owner, "resolve", "--fence-if-absent")
 	case protocol.Status:
-		return r.guarded(ctx, owner, "status")
+		return r.statusInvocation(ctx, owner)
 	case protocol.Collect:
 		return r.guarded(ctx, owner, "collect", "--watch", "0s")
 	case protocol.Cancel:
 		return r.guarded(ctx, owner, "cancel", "--id", r.cancellation.CancellationID)
 	case protocol.ResultChunk:
 		return r.resultInvocation(ctx, owner)
-	case protocol.OriginBarrier:
-		return r.common(ctx, "origin", "barrier", "--gateway-id", r.barrier.GatewayID, "--recovery-id", r.barrier.RecoveryID, "--expected-generation", r.barrier.ExpectedGeneration, "--generation", r.barrier.Generation, "--expected-root", r.project.RootToken)
-	case protocol.OriginInventory:
-		return r.inventoryInvocation(ctx)
-	case protocol.OriginReopen:
-		return r.common(ctx, "origin", "reopen", "--gateway-id", r.reopen.GatewayID, "--recovery-id", r.reopen.RecoveryID, "--generation", r.reopen.Generation, "--completeness-receipt", r.reopen.CompletenessReceipt, "--expected-root", r.project.RootToken)
-	case protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ResolveProject:
+	case protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
+		return invocation{}, ErrEvidence
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ProviderModels, protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ResolveProject:
 		return invocation{}, ErrEvidence // Resolution uses guarded context inspection.
 	default:
 		return invocation{}, ErrEvidence
 	}
+}
+
+func (r request) statusInvocation(ctx context.Context, owner *controlOwner) (invocation, error) {
+	if r.config.NativeParity {
+		return r.guarded(ctx, owner, "status", "--observe-only")
+	}
+	return r.guarded(ctx, owner, "status")
+}
+
+func (r request) originInvocation(ctx context.Context) (invocation, error) {
+	// The caller already classified this exact administrative subset.
+	if r.command.Operation == protocol.OriginBarrier {
+		return r.common(ctx, "origin", "barrier", "--gateway-id", r.barrier.GatewayID, "--recovery-id", r.barrier.RecoveryID, "--expected-generation", r.barrier.ExpectedGeneration, "--generation", r.barrier.Generation, "--expected-root", r.project.RootToken)
+	}
+	if r.command.Operation == protocol.OriginInventory {
+		return r.inventoryInvocation(ctx)
+	}
+	return r.common(ctx, "origin", "reopen", "--gateway-id", r.reopen.GatewayID, "--recovery-id", r.reopen.RecoveryID, "--generation", r.reopen.Generation, "--completeness-receipt", r.reopen.CompletenessReceipt, "--expected-root", r.project.RootToken)
 }
 
 func (r request) admissionInvocation(ctx context.Context, owner *controlOwner) (invocation, error) {
@@ -289,8 +332,14 @@ func (r request) admissionInvocation(ctx context.Context, owner *controlOwner) (
 		return invocation{}, err
 	}
 	args := []string{"--cwd", r.project.Directory, "--brief", brief}
-	if r.admission.Native.Version == 1 {
+	if r.admission.Native.Version > 0 {
 		native := r.admission.Native
+		if native.Interactive {
+			args = append(args, "--interactive")
+		}
+		if native.Version == 2 {
+			args = append(args, "--permission-default-policy", native.DefaultPolicy)
+		}
 		args = append(args, "--provider", native.Provider)
 		for _, option := range []struct{ flag, value string }{{"--permission", native.Permission}, {"--budget", native.Budget}, {"--review-target", native.ReviewTarget}, {"--native-timeout", native.NativeTimeout}, {"--output-silence-timeout", native.OutputSilenceTimeout}} {
 			if option.value != "" {
@@ -313,7 +362,7 @@ func (r request) admissionInvocation(ctx context.Context, owner *controlOwner) (
 		}
 	}
 	call, err := r.guarded(ctx, owner, "dispatch", args...)
-	call.classifyArgumentExit2 = r.task.Route.Version == 1 && r.admission.Native.Version == 1
+	call.classifyArgumentExit2 = r.task.Route.OperationOwned() && r.admission.Native.Version > 0
 	return call, err
 }
 
@@ -341,6 +390,9 @@ func briefHash(value string) string {
 }
 
 func (r request) inspectionInvocation(ctx context.Context) (invocation, error) {
+	if r.scoped != nil && r.scoped.selection.Device() && !r.rootOnly {
+		return r.common(ctx, "context", "inspect", "--cwd", r.project.Directory, "--device-path", "--gateway-id", string(r.config.GatewayID))
+	}
 	if r.scoped != nil && !r.rootOnly {
 		if r.scoped.scope.ExpectedWorkspace != "" {
 			return r.common(ctx, "context", "inspect", "--expected-workspace", r.scoped.scope.ExpectedWorkspace, "--relative-project", r.scoped.selection.RelativePath, "--gateway-id", string(r.config.GatewayID))

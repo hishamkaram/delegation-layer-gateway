@@ -70,3 +70,17 @@ func TestFilesystemRangeRequiresExactBytesCursorAndText(t *testing.T) {
 		t.Fatal("accepted multiple result bodies")
 	}
 }
+
+func TestFilesystemLegacyEmptyEntryRetainsRequiredKeyAndBytes(t *testing.T) {
+	now := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	entry := FileEntry{NameBase64: "YQ==", Kind: "file", ModifiedAt: now, Version: "entry-version"}
+	request := FilesystemRequest{Selection: FileSelection{ScopeID: SharedTempScope}, Limit: 1}
+	response := FilesystemResponse{SchemaVersion: 1, Operation: "list", ObservedAt: now, List: &DirectoryPage{Entries: []FileEntry{entry}, Version: "directory-version", EOF: true}}
+	if response.ValidateFor(ListDirectory, request) != nil {
+		t.Fatal("historically accepted empty legacy path value was narrowed")
+	}
+	encoded, err := Encode(entry, MaxFrameBytes)
+	if err != nil || string(encoded) != `{"name_base64":"YQ==","relative_path_base64":"","kind":"file","size":0,"modified_at":"2026-12-05T00:00:00Z","version":"entry-version"}` {
+		t.Fatal("legacy empty entry key or exact byte shape changed", err)
+	}
+}

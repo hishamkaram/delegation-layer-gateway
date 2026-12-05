@@ -241,7 +241,7 @@ func (r *Received) Reply(ctx context.Context, reply protocol.Reply) error {
 	if r.frame.Type != protocol.Request || reply.ValidateVersion(r.session.wireVersion) != nil || reply.Operation != r.operation {
 		return fail(ErrProtocol, nil)
 	}
-	payload, err := protocol.Encode(reply, protocol.MaxFrameBytes)
+	payload, err := protocol.Encode(reply, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	if err != nil {
 		return fail(ErrProtocol, err)
 	}
@@ -257,13 +257,13 @@ func (r *Received) ControlCall() protocol.ControlCall {
 
 func (r *Received) replyPayload(reply protocol.Reply, disposition protocol.ControlDisposition) ([]byte, error) {
 	if !r.session.strictRouting {
-		return protocol.Encode(reply, protocol.MaxFrameBytes)
+		return protocol.Encode(reply, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	}
 	response := protocol.ControlResponse{Completion: protocol.ControlCompletion{ProcessBoot: r.session.processBoot, Call: r.call, Disposition: disposition}, Reply: reply}
 	if response.ValidateVersion(r.session.wireVersion) != nil {
 		return nil, fail(ErrProtocol, nil)
 	}
-	return protocol.Encode(response, protocol.MaxFrameBytes)
+	return protocol.Encode(response, protocol.ResponsePayloadLimit(r.session.wireVersion))
 }
 
 func (r *Received) ReplyControl(ctx context.Context, reply protocol.Reply, completion protocol.ControlCompletion) error {
@@ -274,7 +274,7 @@ func (r *Received) ReplyControl(ctx context.Context, reply protocol.Reply, compl
 	if response.ValidateVersion(r.session.wireVersion) != nil {
 		return fail(ErrProtocol, nil)
 	}
-	payload, encodeErr := protocol.Encode(response, protocol.MaxFrameBytes)
+	payload, encodeErr := protocol.Encode(response, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	if encodeErr != nil {
 		return fail(ErrProtocol, encodeErr)
 	}

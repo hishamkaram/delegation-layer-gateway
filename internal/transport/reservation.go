@@ -323,7 +323,7 @@ func (r *Reservation) validateResponse(frame protocol.Frame) (*protocol.ControlC
 	}
 	if r.session.strictRouting {
 		var response protocol.ControlResponse
-		if decodeErr := protocol.DecodeStrict(frame.Payload, &response, protocol.MaxFrameBytes); decodeErr != nil {
+		if decodeErr := protocol.DecodeStrictVersion(frame.Payload, &response, protocol.ResponsePayloadLimit(r.session.wireVersion), r.session.wireVersion); decodeErr != nil {
 			return nil, fail(ErrProtocol, decodeErr)
 		}
 		if response.ValidateVersion(r.session.wireVersion) != nil || response.Reply.Operation != r.binding.operation || response.Completion.ProcessBoot != r.metadata.ProcessBoot || response.Completion.Call != r.metadata.Call {
@@ -332,7 +332,7 @@ func (r *Reservation) validateResponse(frame protocol.Frame) (*protocol.ControlC
 		return &response.Completion, nil
 	}
 	var reply protocol.Reply
-	if decodeErr := protocol.DecodeStrict(frame.Payload, &reply, protocol.MaxFrameBytes); decodeErr != nil {
+	if decodeErr := protocol.DecodeStrictVersion(frame.Payload, &reply, protocol.ResponsePayloadLimit(r.session.wireVersion), r.session.wireVersion); decodeErr != nil {
 		return nil, fail(ErrProtocol, decodeErr)
 	}
 	if checkErr := reply.ValidateVersion(r.session.wireVersion); checkErr != nil || reply.Operation != r.binding.operation {

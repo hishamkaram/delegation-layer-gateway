@@ -47,7 +47,7 @@ func (a *Adapter) prepareContinuation(ctx context.Context, actor domain.Actor, i
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{OperationID: string(prepared.Correlation.Operation), TaskID: string(prepared.Correlation.Task), ExpiresAt: prepared.ExpiresAt}, nil
+	return projectPrepared(prepared)
 }
 
 func (i PrepareContinuationInput) valid() bool {
@@ -58,7 +58,7 @@ func (i PrepareContinuationInput) valid() bool {
 	if i.Brief != nil {
 		request.Brief = *i.Brief
 	}
-	return request.Validate() == nil && (i.Selection == nil || (protocol.SelectionRequest{Selection: *i.Selection}).Validate() == nil)
+	return request.Validate() == nil && (i.Selection == nil || validUserSelection(*i.Selection) && i.Selection.RelativePathBase64 == "")
 }
 
 func (i PrepareContinuationInput) retainedRequestID() string {

@@ -11,13 +11,16 @@ import (
 // ConnectOptions contains caller-approved local choices. It never selects a
 // Delegate state root, starts providers or installs a background service.
 type ConnectOptions struct {
-	GatewayURL            string
-	ProfileDirectory      string
-	DelegateExecutable    string
-	DelegateRoot          string
-	DelegateRootContext   string
-	DeviceName            string
-	PrivateCAFile         string
+	GatewayURL          string
+	ProfileDirectory    string
+	DelegateExecutable  string
+	DelegateRoot        string
+	DelegateRootContext string
+	DeviceName          string
+	PrivateCAFile       string
+	// AccessMode applies only to new profiles. Omission defaults to unrestricted;
+	// reconnect preserves policy and rejects a conflicting explicit mode.
+	AccessMode            AccessMode
 	Workspaces            []WorkspaceApproval
 	PresentChallenge      func(context.Context, Challenge) error
 	EnrollmentTokenFile   string

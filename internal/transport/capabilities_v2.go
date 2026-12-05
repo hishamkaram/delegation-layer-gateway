@@ -7,12 +7,15 @@ import (
 )
 
 func validateCapabilityPayload(data []byte, version int) error {
-	if version == protocol.WireVersion2 {
+	if err := protocol.ValidateLegacyCapabilityJSON(data, version); err != nil {
+		return err
+	}
+	if protocol.WorkspaceWire(version) {
 		var report protocol.CapabilityReportV2
 		if err := protocol.DecodeStrict(data, &report, protocol.MaxFrameBytes); err != nil {
 			return err
 		}
-		return report.Validate()
+		return report.ValidateVersion(version)
 	}
 	var report protocol.CapabilityReport
 	if err := protocol.DecodeStrict(data, &report, protocol.MaxFrameBytes); err != nil {
@@ -22,7 +25,7 @@ func validateCapabilityPayload(data []byte, version int) error {
 }
 
 func (c *Client) capabilityFrameV2(report protocol.CapabilityReportV2) (protocol.Frame, error) {
-	if c.session.wireVersion != protocol.WireVersion2 || report.Validate() != nil {
+	if !protocol.WorkspaceWire(c.session.wireVersion) || report.ValidateVersion(c.session.wireVersion) != nil {
 		return protocol.Frame{}, fail(ErrProtocol, nil)
 	}
 	payload, err := protocol.Encode(report, protocol.MaxFrameBytes)

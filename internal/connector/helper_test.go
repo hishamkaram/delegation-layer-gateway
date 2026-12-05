@@ -26,46 +26,53 @@ func TestMain(m *testing.M) {
 
 type (
 	helperState struct {
-		Block                string
-		Mode                 string
-		Provider             string
-		Permission           string
-		Budget               int64
-		BudgetUnlimited      bool
-		NativeModel          bool
-		Closure              bool
-		Closed               bool
-		Disabled             bool
-		Features             []string
-		Brief                string
-		OriginGeneration     string
-		LiveProjectMismatch  bool
-		ReceiptFault         string
-		Absent               bool
-		Partial              bool
-		LiveOwner            bool
-		ProbeFault           string
-		ContextFault         string
-		Refused              bool
-		CancelTaskFault      string
-		CancelRootFault      string
-		ProjectToken         string
-		FrozenWorkspaceToken string
-		FrozenRelativePath   string
-		AutomaticDirectory   string
-		FilesystemFailure    string
-		ModelCatalog         json.RawMessage
-		ModelsFailure        string
-		ModelsExit           int
-		Publication          string
-		OutcomeFault         string
-		CollectExit          int
-		CollectFailure       string
-		CollectMode          string
-		AfterCollect         *helperState
+		NativeReply               json.RawMessage `json:"native_reply,omitempty"`
+		NativeExit                int
+		NativeDefaultPolicy       string
+		NativeRequestedPermission string
+		NativeInteractive         bool
+		Block                     string
+		Mode                      string
+		Provider                  string
+		Permission                string
+		Budget                    int64
+		BudgetUnlimited           bool
+		NativeModel               bool
+		Closure                   bool
+		Closed                    bool
+		Disabled                  bool
+		Features                  []string
+		Brief                     string
+		OriginGeneration          string
+		LiveProjectMismatch       bool
+		ReceiptFault              string
+		Absent                    bool
+		Partial                   bool
+		LiveOwner                 bool
+		ProbeFault                string
+		ContextFault              string
+		Refused                   bool
+		CancelTaskFault           string
+		CancelRootFault           string
+		ProjectToken              string
+		FrozenWorkspaceToken      string
+		FrozenDevicePath          bool
+		FrozenRelativePath        string
+		AutomaticDirectory        string
+		FilesystemFailure         string
+		ModelCatalog              json.RawMessage
+		ModelsFailure             string
+		ModelsExit                int
+		Publication               string
+		OutcomeFault              string
+		CollectExit               int
+		CollectFailure            string
+		CollectMode               string
+		AfterCollect              *helperState
 	}
 	helperCall struct {
 		Command                 string
+		CwdBase64               string
 		Args                    []string
 		Directory               string
 		DelegateRootEnvironment string
@@ -82,6 +89,9 @@ type (
 
 func helper(args []string) int {
 	flags, command, task, action := helperArguments(args)
+	if command == "capabilities" {
+		return helperNativeCapability(args)
+	}
 	if command == "providers" {
 		return helperProviders(flags, args)
 	}
@@ -90,7 +100,7 @@ func helper(args []string) int {
 	if stateCode != 0 {
 		return stateCode
 	}
-	if command != "context" && command != "dispatch" && flags["cwd"] != "" {
+	if !helperCwdAllowed(command, flags["cwd"]) {
 		return 93
 	}
 	if code := recordHelperCall(root, flags, command, args); code != 0 {
@@ -121,6 +131,9 @@ func helper(args []string) int {
 }
 
 func helperBeforeResponse(root, task, command string, state helperState) (int, bool) {
+	if command == "context" && state.Mode == "native-feature-unsupported" {
+		return 2, true
+	}
 	if code, handled := helperArgumentExit(command, state.Mode); handled {
 		return code, true
 	}
@@ -133,7 +146,21 @@ func helperBeforeResponse(root, task, command string, state helperState) (int, b
 }
 
 func helperScopedCommand(flags map[string]string, command, action string, state helperState) (int, bool) {
+	if (command == "status" || command == "dispatch") && len(state.NativeReply) > 0 {
+		if _, err := os.Stdout.Write(state.NativeReply); err != nil {
+			return 99, true
+		}
+		return state.NativeExit, true
+	}
 	switch command {
+	case "task-read", "native-read", "reply", "steer":
+		if len(state.NativeReply) > 0 {
+			if _, err := os.Stdout.Write(state.NativeReply); err != nil {
+				return 99, true
+			}
+			return state.NativeExit, true
+		}
+		return 98, true
 	case "filesystem":
 		return helperFilesystem(flags, action, state), true
 	case "models":
@@ -251,7 +278,7 @@ func readHelperState(root string) (helperState, int) {
 }
 
 func recordHelperCall(root string, flags map[string]string, command string, args []string) int {
-	call := helperCall{Command: command, Args: args}
+	call := helperCall{Command: command, Args: args, CwdBase64: base64.StdEncoding.EncodeToString([]byte(flags["cwd"]))}
 	directory, directoryErr := os.Getwd()
 	if directoryErr != nil {
 		return 94
@@ -386,7 +413,7 @@ func helperArguments(args []string) (map[string]string, string, string, string) 
 	for index < len(args) {
 		name := strings.TrimPrefix(args[index], "--")
 		index++
-		if name == "json" || name == "resume-admission" || name == "fence-if-absent" || name == "include-workspace-constraint" {
+		if helperBooleanFlag(name) {
 			flags[name] = "true"
 			continue
 		}
@@ -539,6 +566,16 @@ func helperReceipt(flags map[string]string, task string, state helperState, resp
 		model = map[string]string{"kind": "explicit", "value": "model-safe"}
 	}
 	options := map[string]any{"provider": state.Provider, "permission": state.Permission, "budget_nanoseconds": state.Budget, "model": model, "effort": map[string]string{"kind": "native_default"}}
+	policy, requested := state.NativeDefaultPolicy, state.NativeRequestedPermission
+	if flags["permission-default-policy"] != "" {
+		policy, requested = flags["permission-default-policy"], flags["permission"]
+	}
+	if policy != "" {
+		options["permission_intent"] = map[string]string{"policy": policy, "requested": requested}
+	}
+	if state.NativeInteractive || flags["interactive"] == "true" {
+		options["interactive"] = true
+	}
 	if state.BudgetUnlimited {
 		options["budget_unlimited"] = true
 	}
@@ -675,6 +712,9 @@ func helperAttachFrozenWorkspace(flags map[string]string, state helperState, tar
 	if flags["include-workspace-constraint"] != "true" && flags["expected-workspace"] == "" {
 		return
 	}
+	if state.FrozenDevicePath {
+		target["device_path"] = map[string]int{"version": 1}
+	}
 	if state.FrozenWorkspaceToken != "" && flags["expected-workspace"] == "" && (flags["expected-origin"] != "" || flags["origin"] != "") {
 		target["workspace_constraint"] = map[string]string{"token": state.FrozenWorkspaceToken, "relative_project": state.FrozenRelativePath}
 	}
@@ -706,5 +746,36 @@ func waitHelperControl(root, task, command string) int {
 }
 
 func helperHasAction(command string) bool {
+	if command == "task-read" || command == "native-read" {
+		return true
+	}
 	return command == "context" || command == "origin" || command == "result" || command == "filesystem"
+}
+
+func helperNativeCapability(args []string) int {
+	root := os.Getenv("GATEWAY_CONNECTOR_HELPER_ROOT")
+	state, code := readHelperState(root)
+	if code != 0 {
+		return code
+	}
+	if err := appendHelperCall(root, helperCall{Command: "capabilities", Args: args}); err != nil {
+		return 99
+	}
+	if _, err := os.Stdout.Write(state.NativeReply); err != nil {
+		return 99
+	}
+	return state.NativeExit
+}
+
+func helperBooleanFlag(name string) bool {
+	switch name {
+	case "json", "resume-admission", "fence-if-absent", "include-workspace-constraint", "include-native-features", "device-path", "observe-only", "interactive":
+		return true
+	default:
+		return false
+	}
+}
+
+func helperCwdAllowed(command, cwd string) bool {
+	return cwd == "" || command == "context" || command == "dispatch" || command == "models"
 }

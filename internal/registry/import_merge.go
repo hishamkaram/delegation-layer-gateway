@@ -18,7 +18,7 @@ func validateKnownReceipt(ctx context.Context, tx *sql.Tx, row administrativeRow
 		return nil
 	}
 	c := *row.view.Correlation
-	if c.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(c.RequestVersion) {
 		return validateKnownBoundReceipt(ctx, tx, c, r)
 	}
 	_, options, matched, err := domain.AttributeNativeReceipt(c.Gateway, c.Destination.Device, domain.ProjectRegistration{Destination: c.Destination, Context: c.Context}, r)
@@ -57,7 +57,7 @@ func hydrateKnownReceipt(ctx context.Context, tx *sql.Tx, row administrativeRow,
 	if err != nil {
 		return err
 	}
-	if row.view.Correlation == nil || row.view.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if row.view.Correlation == nil || domain.CompactVersion(row.view.Correlation.RequestVersion) {
 		_, err = tx.ExecContext(ctx, "UPDATE operations SET native_receipt=? WHERE row_id=?", receipt, row.rowID)
 		return err
 	}
@@ -119,7 +119,7 @@ func insertCanonicalTask(ctx context.Context, tx *sql.Tx, p domain.ImportedInven
 
 func insertAttributedCanonicalTask(ctx context.Context, tx *sql.Tx, p domain.ImportedInventoryPage, e domain.CanonicalInventoryExisting, slot importSlot, receipt, observation []byte) error {
 	c := *slot.correlation
-	if c.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(c.RequestVersion) {
 		return insertBoundOperation(ctx, tx, p, c, receipt, observation, domain.PossibleSend, true)
 	}
 	correlation, err := encode(c)
@@ -144,7 +144,7 @@ func insertAttributedCanonicalTask(ctx context.Context, tx *sql.Tx, p domain.Imp
 }
 
 func applyNamespaceRefusal(ctx context.Context, tx *sql.Tx, p domain.ImportedInventoryPage, r domain.NamespaceRefusal, slot importSlot) error {
-	if slot.correlation != nil && slot.correlation.RequestVersion == domain.CompactRequestVersion {
+	if slot.correlation != nil && domain.CompactVersion(slot.correlation.RequestVersion) {
 		return applyBoundRefusal(ctx, tx, p, slot)
 	}
 	key := domain.NativeTaskKey{Device: p.Destination.Device, Root: p.Destination.Root, Task: r.Task}

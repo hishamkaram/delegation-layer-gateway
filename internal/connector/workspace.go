@@ -18,10 +18,13 @@ func (a *Adapter) decodeRequest(ctx context.Context, cfg *configuration, command
 	if cfg.ProjectStore == nil {
 		return decodeRequest(cfg, command)
 	}
-	if command.ValidateVersion(protocol.WireVersion2) != nil {
+	if command.ValidateVersion(protocol.WireVersion3) != nil {
 		return request{}, ErrEvidence
 	}
 	r := request{command: command, config: cfg}
+	if command.Operation == protocol.NativeTaskReadOp || command.Operation == protocol.NativeCatalogReadOp {
+		return a.decodeNativeRead(ctx, r)
+	}
 	if command.Operation.Filesystem() {
 		return a.decodeFilesystem(ctx, r)
 	}
@@ -29,12 +32,7 @@ func (a *Adapter) decodeRequest(ctx context.Context, cfg *configuration, command
 		return a.decodeModelRequest(ctx, r)
 	}
 	if command.Operation == protocol.SelectProject {
-		var body protocol.SelectionRequest
-		if protocol.DecodeStrict(command.Body, &body, protocol.MaxFrameBytes) != nil || body.Validate() != nil {
-			return request{}, ErrEvidence
-		}
-		r.selection = &body
-		return a.decodeSelection(ctx, r)
+		return a.decodeProjectSelection(ctx, r)
 	}
 	if command.Operation == protocol.ResolveProject {
 		var body protocol.ResolveProjectRequest
@@ -42,7 +40,7 @@ func (a *Adapter) decodeRequest(ctx context.Context, cfg *configuration, command
 			return request{}, ErrEvidence
 		}
 		r.resolution = &body
-		return r, nil
+		return a.bindResolutionRoot(ctx, r)
 	}
 	if command.Root != "" {
 		return a.decodeRoot(ctx, r)
@@ -50,10 +48,31 @@ func (a *Adapter) decodeRequest(ctx context.Context, cfg *configuration, command
 	if err := r.decodeBody(); err != nil {
 		return request{}, err
 	}
-	if r.task.Route.Version == 1 {
+	if r.task.Route.OperationOwned() {
 		return a.decodeOperationRoute(ctx, r)
 	}
 	return a.decodePinned(ctx, r)
+}
+
+func (a *Adapter) bindResolutionRoot(ctx context.Context, r request) (request, error) {
+	state, err := r.config.ProjectStore.Snapshot(ctx)
+	if err != nil {
+		return request{}, err
+	}
+	if !validRootSnapshot(state) || r.command.Root != protocol.WireContextGuard(state.RootContext) {
+		return request{}, ErrConflict
+	}
+	r.project = Project{Root: state.RootDirectory, RootToken: state.RootContext}
+	return r, nil
+}
+
+func (a *Adapter) decodeProjectSelection(ctx context.Context, r request) (request, error) {
+	var body protocol.SelectionRequest
+	if protocol.DecodeStrict(r.command.Body, &body, protocol.MaxFrameBytes) != nil || body.Validate() != nil {
+		return request{}, ErrEvidence
+	}
+	r.selection = &body
+	return a.decodeSelection(ctx, r)
 }
 
 func (a *Adapter) decodeRoot(ctx context.Context, r request) (request, error) {
@@ -132,7 +151,10 @@ func (r *request) readCurrentPolicy(ctx context.Context) error {
 }
 
 func (r request) matchesWorkspace(value *workspaceConstraint) bool {
-	if r.task.Route.Version == 1 {
+	if r.task.Route.DevicePath.Version == 1 {
+		return value == nil
+	}
+	if r.task.Route.OperationOwned() {
 		if value == nil || protocol.WireContextGuard(value.Token) != r.task.Route.WorkspaceGuard || value.RelativeProject != r.task.Route.Selection.RelativePath {
 			return false
 		}
@@ -142,6 +164,14 @@ func (r request) matchesWorkspace(value *workspaceConstraint) bool {
 		return value == nil
 	}
 	return value != nil && value.Token == r.workspace.pin.WorkspaceContext && value.RelativeProject == r.workspace.pin.Request.RelativePath
+}
+
+func (r request) matchesDeviceConstraint(value *protocol.DevicePathConstraint) bool {
+	device := r.task.Route.Selection.Device() || r.selection != nil && r.selection.Selection.Device()
+	if device {
+		return value != nil && value.Validate() == nil
+	}
+	return value == nil
 }
 
 // The lease serializes the current local approval with CLI Start. Native still

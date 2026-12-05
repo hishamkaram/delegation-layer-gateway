@@ -116,7 +116,7 @@ func projectSnapshot(p profile) (connector.WorkspaceSnapshot, error) {
 	if err != nil {
 		return connector.WorkspaceSnapshot{}, projectError(err)
 	}
-	snapshot := connector.WorkspaceSnapshot{RootDirectory: p.DelegateRoot, RootContext: p.DelegateRootContext, ProjectBudget: protocol.ProjectBudget{Limit: protocol.MaxProjectPins, Used: uint32(len(p.Pins)), ByteLimit: protocol.MaxProjectPinBytes, BytesUsed: uint32(len(encoded))}}
+	snapshot := connector.WorkspaceSnapshot{Access: p.Access, RootDirectory: p.DelegateRoot, RootContext: p.DelegateRootContext, ProjectBudget: protocol.ProjectBudget{Limit: protocol.MaxProjectPins, Used: uint32(len(p.Pins)), ByteLimit: protocol.MaxProjectPinBytes, BytesUsed: uint32(len(encoded))}}
 	snapshot.Workspaces = make([]connector.WorkspacePolicy, 0, len(p.Workspaces))
 	for _, record := range p.Workspaces {
 		snapshot.Workspaces = append(snapshot.Workspaces, workspacePolicy(record))

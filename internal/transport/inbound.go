@@ -55,13 +55,14 @@ func (p *InboundSession) Run(handshake, lifetime context.Context, conn *websocke
 		return false, fail(ErrOffline, nil)
 	}
 	conn.SetReadLimit(protocol.MaxFrameBytes)
-	if versionErr != nil || (version == protocol.WireVersion2 && !p.server.config.EnableWireV2) {
+	if versionErr != nil || (version == protocol.WireVersion2 && !p.server.config.EnableWireV2 && !p.server.config.EnableWireV3) || (version == protocol.WireVersion3 && !p.server.config.EnableWireV3) {
 		return false, fail(ErrProtocol, versionErr)
 	}
 	if err := p.server.handshake(handshake, s); err != nil {
 		s.stop(err)
 		return false, err
 	}
+	conn.SetReadLimit(int64(protocol.FrameReadLimit(s.wireVersion)))
 	close(s.ready)
 	p.ran = true
 	if onReady != nil {

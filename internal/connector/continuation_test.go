@@ -287,11 +287,12 @@ func TestCompactContinuationAcceptsLegacyPredecessorAndOptionalBrief(t *testing.
 	assertNativeFeaturesSettled(t, f)
 }
 
-func TestCompactResumeUsesCanonicalSavedTokensAfterApprovalRemoval(t *testing.T) {
+func TestCompactResumeUsesCanonicalSavedTokensUnderUnrestrictedAccess(t *testing.T) {
 	f, store, admission := compactAdmissionFixture(t)
 	task := admission.Task
 	task.SpecSHA256 = strings.Repeat("c", 64)
 	store.mu.Lock()
+	store.state.Access = domain.AccessPolicy{Mode: domain.AccessUnrestricted, Revision: 1}
 	store.state.Workspaces = nil
 	store.mu.Unlock()
 	if err := os.Remove(f.config.Projects[0].Directory); err != nil {

@@ -381,28 +381,33 @@ func (s *session) heartbeat() {
 
 func (s *session) reader(ctx context.Context) error {
 	for {
-		kind, data, err := s.conn.Read(ctx)
-		if err != nil {
-			return fail(ErrOffline, err)
-		}
-		if kind != websocket.MessageText {
-			return fail(ErrProtocol, nil)
-		}
-		received := s.now()
-		if checkErr := s.check(ctx); checkErr != nil {
-			return checkErr
-		}
-		frame, err := protocol.DecodeFrameVersion(data, s.wireVersion)
-		if err != nil || frame.Generation != wireGeneration(s.generation) {
-			return fail(ErrProtocol, err)
-		}
-		s.mu.Lock()
-		s.lastSeen = received
-		s.mu.Unlock()
-		if checkErr := s.route(ctx, frame, data, received); checkErr != nil {
-			return checkErr
+		if err := s.readAndRoute(ctx); err != nil {
+			return err
 		}
 	}
+}
+
+func (s *session) readAndRoute(ctx context.Context) error {
+	kind, data, release, err := s.readFrameBytes(ctx, protocol.FrameReadLimit(s.wireVersion))
+	defer release()
+	if err != nil {
+		return frameReadError(err)
+	}
+	if kind != websocket.MessageText {
+		return fail(ErrProtocol, nil)
+	}
+	received := s.now()
+	if err = s.check(ctx); err != nil {
+		return err
+	}
+	frame, err := protocol.DecodeFrameVersion(data, s.wireVersion)
+	if err != nil || frame.Generation != wireGeneration(s.generation) {
+		return fail(ErrProtocol, err)
+	}
+	s.mu.Lock()
+	s.lastSeen = received
+	s.mu.Unlock()
+	return s.route(ctx, frame, data, received)
 }
 
 func (s *session) route(ctx context.Context, frame protocol.Frame, data []byte, received time.Time) error {

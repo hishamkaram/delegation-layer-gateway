@@ -87,15 +87,16 @@ func TestRuntimeRealJWKSJWTOfficialMCPAndPrivateAdmin(t *testing.T) {
 
 func assertRuntimeToolCatalog(t *testing.T, tools []*mcp.Tool) {
 	t.Helper()
-	if len(tools) != 13 {
-		t.Fatalf("actual composed SDK exposed %d tools; want 13", len(tools))
+	if len(tools) != 15 {
+		t.Fatalf("actual composed SDK exposed %d tools; want 15", len(tools))
 	}
+	required := map[string]bool{"prepare_continuation": true, "reply_to_task": true, "steer_task": true}
 	for _, tool := range tools {
-		if tool.Name == "prepare_continuation" {
-			return
-		}
+		delete(required, tool.Name)
 	}
-	t.Fatal("actual composed SDK omitted continuation preparation")
+	if len(required) != 0 {
+		t.Fatal("actual composed SDK omitted continuation or interaction controls")
+	}
 }
 
 func TestAuditFailureIsProtectedHealthAndDoesNotRewriteMCPResult(t *testing.T) {

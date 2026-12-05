@@ -18,7 +18,7 @@ type ControlCall struct {
 }
 
 func (c ControlCall) Validate() error {
-	return c.ValidateVersion(WireVersion2)
+	return c.ValidateVersion(WireVersion3)
 }
 
 func (c ControlCall) ValidateVersion(version int) error {
@@ -48,7 +48,7 @@ type ControlInventory struct {
 }
 
 func (r ControlInventory) Validate() error {
-	return r.ValidateVersion(WireVersion2)
+	return r.ValidateVersion(WireVersion3)
 }
 
 func (r ControlInventory) ValidateVersion(version int) error {
@@ -71,7 +71,7 @@ func (r ControlInventory) ValidateVersion(version int) error {
 }
 
 func (r ControlInventory) validHeader(version int) bool {
-	return (version == Version || version == WireVersion2) && r.PolicyVersion == RoutingPolicyVersion && lowerHex(r.ProcessBoot, 32) && lowerHex(r.BarrierID, 32) && r.Generation.Validate() == nil && r.Complete && len(r.Active) <= MaxActiveControls
+	return SupportedWireVersion(version) && r.PolicyVersion == RoutingPolicyVersion && lowerHex(r.ProcessBoot, 32) && lowerHex(r.BarrierID, 32) && r.Generation.Validate() == nil && r.Complete && len(r.Active) <= MaxActiveControls
 }
 
 type ControlDisposition string
@@ -92,7 +92,7 @@ type ControlCompletion struct {
 }
 
 func (c ControlCompletion) Validate() error {
-	return c.ValidateVersion(WireVersion2)
+	return c.ValidateVersion(WireVersion3)
 }
 
 func (c ControlCompletion) ValidateVersion(version int) error {
@@ -111,9 +111,9 @@ func (c ControlCompletion) ValidateVersion(version int) error {
 // metadata, but does not open accepted payloads or sealed raw manifests.
 func (o Operation) ScanConsumer() bool {
 	switch o {
-	case Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel, ProviderModels:
+	case Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel, ProviderModels, NativeTaskReadOp, ReplyInteraction, SteerInteraction:
 		return true
-	case ContextInspect, OriginBarrier, OriginInventory, OriginReopen, ResolveProject, SelectProject, FilesystemScopes, ListDirectory, ReadFile, InspectFile, InspectGit:
+	case ContextInspect, OriginBarrier, OriginInventory, OriginReopen, ResolveProject, SelectProject, FilesystemScopes, ListDirectory, ReadFile, InspectFile, InspectGit, NativeCatalogReadOp:
 		return false
 	}
 	return false
@@ -170,7 +170,7 @@ type ControlResponse struct {
 }
 
 func (r ControlResponse) Validate() error {
-	return r.ValidateVersion(WireVersion2)
+	return r.ValidateVersion(WireVersion3)
 }
 
 func (r ControlResponse) ValidateVersion(version int) error {

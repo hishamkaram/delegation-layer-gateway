@@ -122,8 +122,8 @@ func assertCompatibilityTools(t *testing.T, response responseMetadata, data []by
 		Error json.RawMessage `json:"error"`
 	}
 	check(t, json.Unmarshal(data, &message))
-	if message.JSONRPC != "2.0" || message.ID != 1 || len(message.Error) != 0 || len(message.Result.Tools) != 13 {
-		t.Fatalf("tools/list omitted the13-tool catalog or returned an RPC error: %s", message.Error)
+	if message.JSONRPC != "2.0" || message.ID != 1 || len(message.Error) != 0 || len(message.Result.Tools) != 15 {
+		t.Fatalf("tools/list omitted the15-tool catalog or returned an RPC error: %s", message.Error)
 	}
 	seen := make(map[string]bool)
 	for _, tool := range message.Result.Tools {
@@ -134,7 +134,7 @@ func assertCompatibilityTools(t *testing.T, response responseMetadata, data []by
 		assertClosed(t, tool.Input)
 		assertClosed(t, tool.Output)
 	}
-	if !seen["list_devices"] || !seen["dispatch_task"] || !seen["collect_result"] {
+	if !seen["list_devices"] || !seen["dispatch_task"] || !seen["collect_result"] || !seen["reply_to_task"] || !seen["steer_task"] {
 		t.Fatal("catalog omitted required inventory, dispatch or collection tools")
 	}
 }

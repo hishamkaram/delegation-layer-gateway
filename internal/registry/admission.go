@@ -27,7 +27,7 @@ func storedExecutionOptions(op storedOperation) (domain.ExecutionOptions, error)
 }
 
 func validateOptionsAgainstRequest(op storedOperation, request domain.FrozenRequest) error {
-	if op.view.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(op.view.Correlation.RequestVersion) {
 		return validateCompactOperation(op)
 	}
 	options, err := storedExecutionOptions(op)
@@ -119,7 +119,7 @@ func getContinuationIdentity(ctx context.Context, tx *sql.Tx, actor domain.Actor
 	if _, err = authorizeOperation(ctx, tx, actor, op, domain.TaskDispatch); err != nil {
 		return domain.RecoveryView{}, err
 	}
-	if op.view.Correlation.Route.Version != 1 || op.view.Delivery != domain.PossibleSend && op.view.Delivery != domain.Resolved {
+	if !op.view.Correlation.Route.OperationOwned() || op.view.Delivery != domain.PossibleSend && op.view.Delivery != domain.Resolved {
 		return domain.RecoveryView{}, domain.Reject(domain.Conflict)
 	}
 	if _, err = checkOpenContext(ctx, tx, op.view.Correlation); err != nil {
@@ -188,7 +188,7 @@ func checkQueuedAdmission(ctx context.Context, tx *sql.Tx, actor domain.Actor, i
 	if err := validateAdmissionDestination(ctx, tx, input, op.view.Correlation); err != nil {
 		return err
 	}
-	if op.view.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(op.view.Correlation.RequestVersion) {
 		if len(op.request) == 0 {
 			return domain.Reject(domain.EvidenceInvalid)
 		}

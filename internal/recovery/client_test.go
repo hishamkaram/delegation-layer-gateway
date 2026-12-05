@@ -212,12 +212,12 @@ func TestOriginReplyRejectsWrongNamespaceAndOpenState(t *testing.T) {
 		`{"gateway_id":"gateway","recovery_id":"recovery","generation":"other","admission_open":true}`,
 		`{"gateway_id":"gateway","recovery_id":"recovery","generation":"generation","admission_open":false}`,
 	} {
-		if _, err := originReply(protocol.Reply{Body: []byte(body)}, "gateway", "recovery", "generation", true); err == nil {
+		if _, err := originReply(protocol.Reply{Operation: protocol.OriginReopen, Body: []byte(body)}, "gateway", "recovery", "generation", true); err == nil {
 			t.Fatal("conflicting namespace accepted")
 		}
 	}
 	body := []byte(`{"gateway_id":"gateway","recovery_id":"recovery","generation":"generation","admission_open":true}`)
-	if _, err := originReply(protocol.Reply{Body: body}, "gateway", "recovery", "generation", true); err != nil {
+	if _, err := originReply(protocol.Reply{Operation: protocol.OriginReopen, Body: body}, "gateway", "recovery", "generation", true); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -69,12 +69,12 @@ func visible(value string, maximum int) bool {
 }
 
 func validVersions(versions []int) bool {
-	if len(versions) == 0 || len(versions) > 2 {
+	if len(versions) == 0 || len(versions) > 3 {
 		return false
 	}
 	seen := make(map[int]bool, len(versions))
 	for _, version := range versions {
-		if seen[version] || (version != 1 && version != 2) {
+		if seen[version] || (version != 1 && version != 2 && version != 3) {
 			return false
 		}
 		seen[version] = true

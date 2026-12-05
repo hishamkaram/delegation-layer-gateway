@@ -1,19 +1,22 @@
 package protocol
 
+import "github.com/hishamkaram/delegation-layer-gateway/internal/domain"
+
 // TaskObservation contains only the public Delegate projection and accepted
 // descriptor. Liveness alone never authorizes reservation release.
 type TaskObservation struct {
-	Task                    TaskBinding       `json:"task"`
-	BriefSHA256             string            `json:"brief_sha256,omitempty"`
-	Resolution              string            `json:"resolution"`
-	Admission               string            `json:"admission"`
-	Liveness                string            `json:"liveness"`
-	Publication             string            `json:"publication"`
-	Verdict                 string            `json:"verdict,omitempty"`
-	Result                  *Descriptor       `json:"result,omitempty"`
-	Stop                    *StopObservation  `json:"stop,omitempty"`
-	ExecutionClosure        *ExecutionClosure `json:"execution_closure,omitempty"`
-	ExecutionClosurePending string            `json:"execution_closure_pending,omitempty"`
+	Task                    TaskBinding             `json:"task"`
+	BriefSHA256             string                  `json:"brief_sha256,omitempty"`
+	Resolution              string                  `json:"resolution"`
+	Admission               string                  `json:"admission"`
+	Liveness                string                  `json:"liveness"`
+	Publication             string                  `json:"publication"`
+	Verdict                 string                  `json:"verdict,omitempty"`
+	Result                  *Descriptor             `json:"result,omitempty"`
+	Stop                    *StopObservation        `json:"stop,omitempty"`
+	ExecutionClosure        *ExecutionClosure       `json:"execution_closure,omitempty"`
+	ExecutionClosurePending string                  `json:"execution_closure_pending,omitempty"`
+	Facts                   *domain.NativeTaskFacts `json:"facts,omitempty"`
 }
 
 type ExecutionClosure struct {
@@ -43,6 +46,9 @@ func (o TaskObservation) Validate() error {
 	if o.validateIdentity() != nil || o.validateDisposition() != nil {
 		return ErrInvalid
 	}
+	if o.validateFacts() != nil {
+		return ErrInvalid
+	}
 	if o.Result != nil && (o.Result.Validate() != nil || o.Verdict != "committed") {
 		return ErrInvalid
 	}
@@ -53,6 +59,13 @@ func (o TaskObservation) Validate() error {
 		return ErrInvalid
 	}
 	return o.validatePendingClosure()
+}
+
+func (o TaskObservation) validateFacts() error {
+	if o.Facts != nil && (o.Resolution != "existing" || o.Facts.ValidateFor(o.Task.TaskID, o.Task.SpecSHA256) != nil || o.Admission != o.Facts.Admission || o.Liveness != o.Facts.Liveness || o.Publication != o.Facts.Publication) {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func (o TaskObservation) validatePendingClosure() error {

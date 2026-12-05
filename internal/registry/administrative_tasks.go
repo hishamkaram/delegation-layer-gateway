@@ -127,7 +127,7 @@ func checkAdministrativeDrain(ctx context.Context, tx *sql.Tx, input domain.Admi
 	if _, err = checkConnection(ctx, tx, input.Credential, input.Connection, input.Now); err != nil {
 		return row, err
 	}
-	if row.view.Correlation != nil && row.view.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if row.view.Correlation != nil && domain.CompactVersion(row.view.Correlation.RequestVersion) {
 		return row, checkCompactAdministrativeDrain(ctx, tx, input, row.view)
 	}
 	binding, err := readContext(ctx, tx, input.Destination)

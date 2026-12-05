@@ -26,7 +26,7 @@ type MetadataCall struct {
 }
 
 func (c MetadataCall) valid() bool {
-	if c.Actor.Validate() != nil || domain.CredentialToken(string(c.Device)) != nil || domain.RoutingToken(string(c.Operation)) != nil || c.Command.ValidateVersion(protocol.WireVersion2) != nil {
+	if c.Actor.Validate() != nil || domain.CredentialToken(string(c.Device)) != nil || domain.RoutingToken(string(c.Operation)) != nil || c.Command.ValidateVersion(protocol.WireVersion3) != nil {
 		return false
 	}
 	if c.Authorize == nil || c.Acquire == nil || c.Check == nil || c.Validate == nil || !c.Actor.Scopes.Has(c.Scope) {
@@ -37,13 +37,15 @@ func (c MetadataCall) valid() bool {
 
 func (c MetadataCall) permittedOperation() bool {
 	switch c.Command.Operation {
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp:
+		return c.Scope == domain.TaskRead && c.Command.Root != ""
 	case protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit:
 		return c.Scope == domain.TaskRead && c.Command.Root != ""
 	case protocol.ResolveProject, protocol.SelectProject, protocol.ProviderModels:
 		return c.Scope == domain.TaskDispatch && c.Command.Root != ""
 	case protocol.ContextInspect:
 		return (c.Scope == domain.InventoryRead || c.Scope == domain.TaskDispatch) && c.Command.Project != ""
-	case protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
+	case protocol.ReplyInteraction, protocol.SteerInteraction, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
 		return false
 	}
 	return false
@@ -89,7 +91,7 @@ func (m *MetadataControls) Exchange(ctx context.Context, call MetadataCall) (rep
 	if err != nil {
 		return reply, tx, err
 	}
-	if snapshot.WireVersion != protocol.WireVersion2 {
+	if !protocol.WorkspaceWire(snapshot.WireVersion) {
 		return reply, tx, &RemoteError{Failure: protocol.Failure{Code: "incompatible_delegate"}}
 	}
 	reservation, err := m.link.Reserve(ctx, call.Device, call.Operation, call.Command)
@@ -127,12 +129,16 @@ func (m *MetadataControls) exchangeReserved(ctx context.Context, call MetadataCa
 	if result = attempt.guard(func() error { return check(ctx) }); result != nil {
 		return protocol.Reply{}, tx, result
 	}
-	if reply.ValidateVersion(protocol.WireVersion2) != nil || reply.Operation != call.Command.Operation {
+	if reply.ValidateVersion(protocol.WireVersion3) != nil || reply.Operation != call.Command.Operation {
 		return protocol.Reply{}, tx, domain.Reject(domain.EvidenceInvalid)
 	}
 	if reply.Error != nil {
+		failure, failureErr := metadataStatusFailure(call.Command, *reply.Error)
+		if failureErr != nil {
+			return protocol.Reply{}, tx, failureErr
+		}
 		attempt.replyValid = true
-		return protocol.Reply{}, tx, &RemoteError{Failure: *reply.Error}
+		return protocol.Reply{}, tx, failure
 	}
 	tx.Now = m.now()
 	if result = call.Validate(reply, tx); result != nil {

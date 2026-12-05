@@ -59,6 +59,78 @@ def preparation_identity(value):
     return identity
 
 
+def require_current_profile_without_pins(preview, message):
+    # The SDK preview owns the current schema and migration counts. Observing
+    # it must neither apply a migration nor create pins or obsolete policies.
+    require(not preview.get("failure"), "profile preview failed")
+    upgrade = preview["upgrade"]
+    require(upgrade["phase"] == "preview", "profile preview applied")
+    profile = upgrade["profile"]
+    source, target = profile.get("from_version"), profile.get("to_version")
+    require(
+        type(source) is int
+        and source > 0
+        and type(target) is int
+        and source == target
+        and type(profile.get("pins")) is int
+        and profile["pins"] == 0
+        and type(profile.get("execution_policies")) is int
+        and profile["execution_policies"] == 0,
+        message,
+    )
+
+
+def workspace_dispatch_v2_input_sha256(request):
+    # Independent acceptance oracle for domain.DispatchInputDigestV2's frozen
+    # workspace fixture: field order, Go string escaping and Brief byte array.
+    requested = request["native_options"]
+
+    def selection(value):
+        return {
+            "Kind": "native_default" if value is None else "explicit",
+            "Value": value or "",
+        }
+
+    options = {
+        "version": 2,
+        "provider": requested["provider"],
+        "model": selection(requested.get("model")),
+        "effort": selection(requested.get("effort")),
+    }
+    for field in (
+        "permission",
+        "budget",
+        "review_target",
+        "native_timeout",
+        "output_silence_timeout",
+    ):
+        if requested.get(field):
+            options[field] = requested[field]
+    options["default_policy"] = "gateway-v2"
+    if requested.get("interactive"):
+        options["interactive"] = True
+    value = {
+        "Version": 2,
+        "Device": request["device_id"],
+        "Selection": {
+            "scope_id": request["selection"]["scope_id"],
+            "relative_path": request["selection"]["relative_path"],
+        },
+        "Options": options,
+        "Brief": list(hashlib.sha256(request["brief"].encode()).digest()),
+    }
+    encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    for character, escaped in (
+        ("&", r"\u0026"),
+        ("<", r"\u003c"),
+        (">", r"\u003e"),
+        ("\u2028", r"\u2028"),
+        ("\u2029", r"\u2029"),
+    ):
+        encoded = encoded.replace(character, escaped)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
 class NativeConnectHarness(Harness):
     success_result = "native_connect_passed"
     expected_fixture_attempts = 3
@@ -79,7 +151,7 @@ class NativeConnectHarness(Harness):
             snapshot_restore_acceptance="not part of this scenario",
             fixture_tasks_planned=3,
             preparation_contract=(
-                "compact_v4_scope_relative"
+                "compact_v5_scope_relative"
                 if self.compact_routes
                 else "legacy_project_alias"
             ),
@@ -136,7 +208,7 @@ class NativeConnectHarness(Harness):
                 environment=self.env,
             )
             root.device = json.loads(token.read_text())["device_id"]
-            self.start_native_connector(root, token)
+            self.start_native_connector(root, token, access_mode="workspaces")
             self.until(
                 lambda: self.device_online(root.device),
                 20,
@@ -222,12 +294,8 @@ class NativeConnectHarness(Harness):
 
     def assert_no_project_pins(self, root):
         preview = root.command(["gateway", "upgrade", "--preview"])
-        require(not preview.get("failure"), "profile preview failed")
-        profile = preview["upgrade"]["profile"]
-        require(
-            preview["upgrade"]["phase"] == "preview"
-            and profile["from_version"] == profile["to_version"] == 3
-            and profile["pins"] == 0,
+        require_current_profile_without_pins(
+            preview,
             "compact preparation created a local pin or changed profile schema",
         )
         inventory = self.mcp("list_workspaces", {"device_id": root.device})
@@ -347,7 +415,7 @@ class NativeConnectHarness(Harness):
         encoded = origin["binding"]
         binding = json.loads(encoded)
         require(
-            binding["v"] == 4
+            binding["v"] == 5
             and binding["kind"] == "dispatch"
             and binding["gateway"] == self.gateway_id
             and binding["device"] == root.device
@@ -357,11 +425,13 @@ class NativeConnectHarness(Harness):
             "Native receipt changed compact operation identity",
         )
         route = binding["route"]
+        selection = route["selection"]
         require(
-            route["request_id"] == request["request_id"]
-            and route["input_format"] == "dispatch-v1"
-            and {"scope_id": route["scope_id"], "relative_path": route["relative_path"]}
-            == request["selection"],
+            route["version"] == 2
+            and route["request_id"] == request["request_id"]
+            and route["input_format"] == "dispatch-v2"
+            and selection == request["selection"]
+            and route["input_sha256"] == workspace_dispatch_v2_input_sha256(request),
             "Native receipt changed compact preparation selection",
         )
         constraint = receipt["workspace_constraint"]
@@ -384,12 +454,17 @@ class NativeConnectHarness(Harness):
             == hashlib.sha256(encoded.encode()).hexdigest(),
             "Native receipt changed immutable context, brief or Origin commitment",
         )
+        options = receipt["execution_options"]
         require(
-            receipt["execution_options"]["provider"] == "pi:json",
+            options["provider"] == "pi:json"
+            and options["permission"]
+            == request["native_options"]["permission"]
+            == "read-only"
+            and options["permission_intent"]
+            == {"policy": "gateway-v2", "requested": "read-only"},
             "Native observed execution facts were lost",
         )
         budget = request["native_options"]["budget"]
-        options = receipt["execution_options"]
         require(
             options["budget_nanoseconds"]
             == (0 if budget == "unlimited" else 30_000_000_000)
@@ -405,8 +480,8 @@ class NativeConnectHarness(Harness):
                 "request_version": binding["v"],
                 "request_kind": binding["kind"],
                 "execution_budget": budget,
-                "scope_id": route["scope_id"],
-                "relative_path": route["relative_path"],
+                "scope_id": selection["scope_id"],
+                "relative_path": selection["relative_path"],
                 "spec_sha256": receipt["spec_sha256"],
             }
         )
@@ -415,12 +490,8 @@ class NativeConnectHarness(Harness):
         # Public preview reads the current existing profile without applying a
         # migration or consulting the dated WSS inventory for its pin count.
         preview = root.command(["gateway", "upgrade", "--preview"])
-        require(not preview.get("failure"), "profile preview failed")
-        require(preview["upgrade"]["phase"] == "preview", "profile preview applied")
-        profile = preview["upgrade"]["profile"]
-        require(
-            profile["from_version"] == profile["to_version"] == 3
-            and profile["pins"] == 0,
+        require_current_profile_without_pins(
+            preview,
             "read created a local pin or changed the current profile schema",
         )
         inventory = self.mcp("list_workspaces", {"device_id": root.device})
@@ -605,7 +676,7 @@ class NativeConnectHarness(Harness):
             "native_filesystem_exact_bytes_pages_git_escape_no_pin_or_task"
         )
 
-    def start_native_connector(self, root, token):
+    def start_native_connector(self, root, token, access_mode=None):
         # This plan identifies owned intake in the shared registry even when a
         # post-Start fault prevents callback handoff or the normal return.
         argv = tuple(
@@ -623,6 +694,7 @@ class NativeConnectHarness(Harness):
                 "--ca",
                 self.material["ca_file"],
                 "--json",
+                *(("--access-mode", access_mode) if access_mode is not None else ()),
             )
         )
         self.embedded_connector_invocations.append(argv)

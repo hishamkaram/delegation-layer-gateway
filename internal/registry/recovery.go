@@ -353,7 +353,7 @@ func insertRecoveredOperation(ctx context.Context, tx *sql.Tx, page domain.Valid
 		state = domain.Resolved
 		reserved = false
 	}
-	if entry.Correlation.RequestVersion == domain.CompactRequestVersion {
+	if domain.CompactVersion(entry.Correlation.RequestVersion) {
 		if err = checkBoundImportOwner(ctx, tx, entry.Correlation); err != nil {
 			return err
 		}

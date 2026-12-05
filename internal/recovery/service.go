@@ -42,7 +42,7 @@ func (s *Service) Inspect(ctx context.Context, route domain.Destination, expecte
 	var report protocol.ProjectCapability
 	_, tx, err := s.wire.exchange(ctx, route, protocol.Command{Operation: protocol.ContextInspect, Project: string(route.Project), Body: body}, func(context.Context, domain.Transmission) error { return nil }, func(reply protocol.Reply, _ domain.Transmission) error {
 		var candidate protocol.ProjectCapability
-		if protocol.DecodeStrict(reply.Body, &candidate, protocol.MaxFrameBytes) != nil || candidate.Validate() != nil || candidate.Alias != string(route.Project) || candidate.Context.Root != string(expected.Root) || candidate.Context.Project != string(expected.Project) {
+		if protocol.DecodeReplyBody(reply.Body, &candidate, protocol.WireVersion3, reply.Operation) != nil || candidate.Validate() != nil || candidate.Alias != string(route.Project) || candidate.Context.Root != string(expected.Root) || candidate.Context.Project != string(expected.Project) {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		if candidate.ContractVersion != protocol.Version || !protocol.NativeFeaturesCompatible(candidate.Features) {
@@ -71,7 +71,7 @@ func (s *Service) inspectRoot(ctx context.Context, route controlRoute, expected 
 	var report protocol.RootCapability
 	_, tx, err := s.wire.exchangeRoute(ctx, route, route.command(protocol.ContextInspect, body), func(context.Context, domain.Transmission) error { return nil }, func(reply protocol.Reply, _ domain.Transmission) error {
 		var candidate protocol.RootCapability
-		if protocol.DecodeStrict(reply.Body, &candidate, protocol.MaxFrameBytes) != nil || candidate.Validate() != nil || candidate.Root != string(expected) || (candidate.Origin != nil && candidate.Origin.GatewayID != string(s.gateway)) {
+		if protocol.DecodeReplyBody(reply.Body, &candidate, protocol.WireVersion3, reply.Operation) != nil || candidate.Validate() != nil || candidate.Root != string(expected) || (candidate.Origin != nil && candidate.Origin.GatewayID != string(s.gateway)) {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		report = candidate
@@ -166,7 +166,7 @@ func (s *Service) reopen(ctx context.Context, route controlRoute, expectedRoot d
 
 func originReply(reply protocol.Reply, gatewayID domain.GatewayID, recoveryID domain.RecoveryID, generation domain.AdmissionGeneration, open bool) (protocol.OriginStateReport, error) {
 	var report protocol.OriginStateReport
-	if protocol.DecodeStrict(reply.Body, &report, protocol.MaxFrameBytes) != nil || report.Validate() != nil || report.GatewayID != string(gatewayID) || report.RecoveryID != string(recoveryID) || report.Generation != string(generation) || report.AdmissionOpen != open {
+	if protocol.DecodeReplyBody(reply.Body, &report, protocol.WireVersion3, reply.Operation) != nil || report.Validate() != nil || report.GatewayID != string(gatewayID) || report.RecoveryID != string(recoveryID) || report.Generation != string(generation) || report.AdmissionOpen != open {
 		return protocol.OriginStateReport{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	return report, nil
@@ -204,7 +204,7 @@ func (s *Service) inventoryRoute(ctx context.Context, route controlRoute, plan d
 		return nil
 	}, func(reply protocol.Reply, _ domain.Transmission) error {
 		var candidate protocol.OriginInventoryReport
-		if protocol.DecodeStrict(reply.Body, &candidate, protocol.MaxFrameBytes) != nil || candidate.ValidateFor(request) != nil {
+		if protocol.DecodeReplyBody(reply.Body, &candidate, protocol.WireVersion3, reply.Operation) != nil || candidate.ValidateFor(request) != nil {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		report = candidate

@@ -2,6 +2,7 @@ package workspaces
 
 import (
 	"context"
+	"slices"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/gateway"
@@ -25,7 +26,7 @@ func (s *Service) ObserveSelection(ctx context.Context, actor domain.Actor, devi
 	}
 	var result protocol.SelectionObservation
 	source, err := s.exchangeOwnedMetadata(ctx, actor, device, protocol.SelectProject, body, func(reply protocol.Reply, root domain.RootGuard) error {
-		if protocol.DecodeStrict(reply.Body, &result, protocol.MaxFrameBytes) != nil || result.ValidateFor(request) != nil || result.Context.Root != string(root) {
+		if protocol.DecodeReplyBody(reply.Body, &result, protocol.WireVersion3, reply.Operation) != nil || result.ValidateFor(request) != nil || result.Context.Root != string(root) {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		return nil
@@ -51,6 +52,14 @@ func (s *Service) PrepareSelection(ctx context.Context, actor domain.Actor, devi
 	}
 	if snapshot.CapabilitiesV2.Root == nil {
 		return protocol.SelectionObservation{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "device_not_ready", Retryable: true}}
+	}
+	if request.Selection.Device() {
+		if snapshot.WireVersion != protocol.WireVersion3 {
+			return protocol.SelectionObservation{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required", Component: "connector", NextAction: "upgrade_connector"}}
+		}
+		if !slices.Contains(snapshot.CapabilitiesV2.Root.Features, protocol.FeatureDevicePathContext) {
+			return protocol.SelectionObservation{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "device_not_ready", Component: "native", Stage: "context", ReasonCode: "device_path_not_enabled", NextAction: "enable_native_device_path"}}
+		}
 	}
 	current := binding(snapshot, domain.RootGuard(snapshot.CapabilitiesV2.Root.Root))
 	if err = s.initialize(ctx, current); err != nil {

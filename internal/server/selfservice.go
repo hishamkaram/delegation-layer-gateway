@@ -25,6 +25,8 @@ func (r *Runtime) selfServiceHandler(cfg config.Gateway, bundle tlsconfig.Bundle
 	if err != nil {
 		return nil, err
 	}
+	// Schema1 is pinned in historical profiles. Keep its bootstrap descriptor
+	// stable; the device socket independently negotiates newer wire versions.
 	descriptor := contract.Descriptor{
 		SchemaVersion: 1, GatewayID: string(r.gatewayID), PublicURL: cfg.PublicURL,
 		Issuer: cfg.Identity.Issuer, NativeClientID: cfg.DeviceLogin.NativeClientID,

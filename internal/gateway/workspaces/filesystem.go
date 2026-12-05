@@ -26,7 +26,7 @@ func (s *Service) ObserveFilesystem(ctx context.Context, actor domain.Actor, dev
 	}
 	var result protocol.FilesystemResponse
 	source, err := s.exchangeOwnedMetadata(ctx, actor, device, operation, body, func(reply protocol.Reply, _ domain.RootGuard) error {
-		if protocol.DecodeStrict(reply.Body, &result, protocol.MaxFrameBytes) != nil || result.ValidateFor(operation, request) != nil {
+		if protocol.DecodeReplyBody(reply.Body, &result, protocol.WireVersion3, reply.Operation) != nil || result.ValidateFor(operation, request) != nil {
 			return domain.Reject(domain.EvidenceInvalid)
 		}
 		return nil

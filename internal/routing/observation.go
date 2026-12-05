@@ -96,7 +96,13 @@ func (m ControlMetadata) validIdentity() bool {
 }
 
 func (m ControlMetadata) validMeasurements() bool {
-	validBytes := m.EncodedRequestFrameBytes >= 0 && m.EncodedRequestFrameBytes <= protocol.MaxFrameBytes && m.EncodedResponseFrameBytes >= 0 && m.EncodedResponseFrameBytes <= protocol.MaxFrameBytes
+	// Transport owns negotiated-wire validation. This observation has no wire
+	// version, so read classes accept its largest supported encoded response.
+	responseLimit := protocol.MaxFrameBytes
+	if protocol.ReplyBodyLimit(protocol.WireVersion3, protocol.Operation(m.Class)) > protocol.MaxFrameBytes {
+		responseLimit = protocol.FrameReadLimit(protocol.WireVersion3)
+	}
+	validBytes := m.EncodedRequestFrameBytes >= 0 && m.EncodedRequestFrameBytes <= protocol.MaxFrameBytes && m.EncodedResponseFrameBytes >= 0 && m.EncodedResponseFrameBytes <= responseLimit
 	knownResponse := m.ResponseKnown == (m.EncodedResponseFrameBytes > 0)
 	validWrite := m.WriteState == WriteNotStarted || m.WriteState == WriteAttemptedUnknown || m.WriteState == WriteCompleted
 	return validBytes && knownResponse && validWrite && (m.WriteState == WriteNotStarted || m.EncodedRequestFrameBytes > 0)

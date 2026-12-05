@@ -139,7 +139,7 @@ func (p *routingAuditPeer) response(command protocol.Command, operation string) 
 		return p.admit(command.Body, operation)
 	case protocol.Continue, protocol.ResolveProject, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel:
 		return nil, errors.New("unexpected task control in audit fixture")
-	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels:
+	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction:
 		return nil, fmt.Errorf("unexpected audit fixture operation: %s", command.Operation)
 	default:
 		return nil, fmt.Errorf("unexpected audit fixture operation: %s", command.Operation)
