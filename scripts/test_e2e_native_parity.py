@@ -4,7 +4,9 @@ import base64
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -104,6 +106,194 @@ class RangeOracleTests(unittest.TestCase):
                     "next_cursor": "next",
                     "progress": {"incomplete": False},
                 }
+            )
+
+
+class DeviceSelectionControllerTests(unittest.TestCase):
+    def harness(self, directory):
+        harness = object.__new__(NativeParityHarness)
+        harness.args = SimpleNamespace(gateway=Path("/fixture/gateway"))
+        harness.base = directory
+        harness.gateway_config_path = directory / "gateway.json"
+        harness.env = {"FIXTURE_ENV": "owned"}
+        harness.material = {"ca_file": "/fixture/ca", "token_file": "/fixture/token"}
+        harness.public = "https://fixture.example"
+        harness.sequence = 0
+        harness.roots = []
+        harness.responses = []
+        harness.summary = {"stages": []}
+        harness.interruptions = mock.Mock()
+        harness.until = lambda check, *_args: check()
+        harness.pace_mcp = mock.Mock()
+        return harness
+
+    def selected(self, arguments, expected, revision):
+        # FileSelection.scope_id is required by the registered MCP schema.
+        # Version/revision remain server-captured values, not controller defaults.
+        selection = arguments["selection"]
+        self.assertEqual(selection.get("scope_id"), "device-filesystem")
+        keys = set(selection) - {"scope_id"}
+        self.assertIn(keys, ({"absolute_path"}, {"absolute_path_base64"}))
+        raw = (
+            selection["absolute_path"].encode("utf-8", errors="strict")
+            if "absolute_path" in selection
+            else base64.b64decode(selection["absolute_path_base64"], validate=True)
+        )
+        self.assertEqual(raw, os.fsencode(expected))
+        return {**selection, "version": 2, "access_revision": revision}
+
+    def test_initial_discovery_supplies_closed_device_selection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = self.harness(Path(temporary))
+            root = SimpleNamespace(
+                base=harness.base,
+                workspace=harness.base / "workspace",
+                start=mock.Mock(),
+            )
+            harness.command = mock.Mock()
+
+            def enroll(_name, argv, _cwd, **_options):
+                Path(argv[-1]).write_text('{"device_id":"owned-device"}')
+
+            harness.processes = mock.Mock()
+            harness.processes.run.side_effect = enroll
+            harness.start_native_connector = mock.Mock()
+            harness.device_online = mock.Mock(return_value=True)
+            harness.device_capabilities = mock.Mock(
+                return_value={"access": {"mode": "unrestricted", "revision": 7}}
+            )
+            harness.filesystem_parity = mock.Mock()
+            harness.catalog_parity = mock.Mock()
+
+            def helper(operation, value):
+                self.assertEqual(operation, "mcp")
+                if value["tool"] == "list_workspaces":
+                    data = {"workspaces": [], "scopes": [{"kind": "device"}]}
+                else:
+                    self.assertEqual(value["tool"], "get_capabilities")
+                    data = {
+                        "selection": self.selected(
+                            value["arguments"], root.workspace, 7
+                        )
+                    }
+                return {"structuredContent": {"data": data}}
+
+            harness.helper = mock.Mock(side_effect=helper)
+            with mock.patch("e2e_native_parity.ParityRoot", return_value=root):
+                harness.start_connectors()
+            self.assertEqual(
+                root.selection,
+                {
+                    "scope_id": "device-filesystem",
+                    "absolute_path": str(root.workspace),
+                    "version": 2,
+                    "access_revision": 7,
+                },
+            )
+            self.assertEqual(harness.roots, [root])
+            harness.filesystem_parity.assert_called_once_with(root)
+            harness.catalog_parity.assert_called_once_with(root)
+
+    def test_byte_cwd_and_policy_refresh_supply_scope_without_freezing_revision(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = self.harness(Path(temporary))
+            original = {
+                "scope_id": "device-filesystem",
+                "absolute_path": str(harness.base / "workspace"),
+                "version": 2,
+                "access_revision": 7,
+            }
+            root = SimpleNamespace(
+                base=harness.base,
+                workspace=harness.base / "workspace",
+                device="owned-device",
+                selection=dict(original),
+            )
+            policy = {"mode": "unrestricted", "revision": 7}
+            selections = []
+            byte_cwd = (
+                os.fsencode(harness.base)
+                + b"/"
+                + ("cwd-λ".encode() if sys.platform == "darwin" else b"cwd-\xff")
+            )
+
+            def change_policy(argv):
+                self.assertEqual(argv[:3], ["gateway", "access", "set"])
+                policy.update(mode=argv[3], revision=policy["revision"] + 1)
+                return {"access": dict(policy)}
+
+            root.command = mock.Mock(side_effect=change_policy)
+            harness.device_capabilities = lambda _root: {"access": dict(policy)}
+
+            def helper(operation, value):
+                self.assertEqual(operation, "mcp")
+                tool, arguments = value["tool"], value["arguments"]
+                if tool == "get_capabilities":
+                    if "access_revision" in arguments["selection"]:
+                        self.assertEqual(arguments["selection"], original)
+                        code = (
+                            "authorization_denied"
+                            if policy["mode"] == "workspaces"
+                            else "context_mismatch"
+                        )
+                        return {
+                            "isError": True,
+                            "structuredContent": {"error": {"code": code}},
+                        }
+                    expected = byte_cwd if not selections else root.workspace
+                    selection = self.selected(arguments, expected, policy["revision"])
+                    selections.append(selection)
+                    data = {"selection": selection}
+                else:
+                    raw = (
+                        os.fsencode(arguments["absolute_path"])
+                        if "absolute_path" in arguments
+                        else base64.b64decode(
+                            arguments["absolute_path_base64"], validate=True
+                        )
+                    )
+                    if tool == "list_directory":
+                        data = {
+                            "list": {
+                                "entries": [
+                                    {"name_base64": base64.b64encode(name).decode()}
+                                    for name in os.listdir(raw)
+                                ],
+                                "eof": True,
+                            }
+                        }
+                    else:
+                        self.assertEqual(tool, "read_file")
+                        version = str(os.stat(raw).st_size)
+                        if arguments.get("expected_version", version) != version:
+                            return {
+                                "isError": True,
+                                "structuredContent": {"error": {"code": "changed"}},
+                            }
+                        with open(raw, "rb") as stream:
+                            stream.seek(arguments["offset"])
+                            chunk = stream.read(arguments["limit"])
+                        following = arguments["offset"] + len(chunk)
+                        data = {
+                            "read": {
+                                "data_base64": base64.b64encode(chunk).decode(),
+                                "offset": arguments["offset"],
+                                "next_offset": following,
+                                "eof": following == os.stat(raw).st_size,
+                                "version": version,
+                            }
+                        }
+                return {"structuredContent": {"data": data}}
+
+            harness.helper = mock.Mock(side_effect=helper)
+            harness.filesystem_parity(root)
+            self.assertEqual(len(selections), 2)
+            self.assertEqual(selections[0]["access_revision"], 7)
+            self.assertEqual(root.selection, selections[1])
+            self.assertEqual(root.selection["access_revision"], 9)
+            self.assertEqual(original["access_revision"], 7)
+            self.assertGreater(
+                harness.summary["filesystem"]["bytes_verified"], 128 << 10
             )
 
 
@@ -239,7 +429,7 @@ class IdentityAndCleanupTests(unittest.TestCase):
             tasks=[],
             selection={
                 "version": 2,
-                "scope_id": "device",
+                "scope_id": "device-filesystem",
                 "absolute_path": "/owned",
                 "access_revision": 3,
             },

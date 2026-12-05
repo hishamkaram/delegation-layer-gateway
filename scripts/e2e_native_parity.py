@@ -34,6 +34,11 @@ def encoded_path(path):
         return {"absolute_path_base64": base64.b64encode(raw).decode("ascii")}
 
 
+def device_selection(path):
+    """Supply the public selection scope; the server captures version/revision."""
+    return {"scope_id": "device-filesystem", **encoded_path(path)}
+
+
 def check_range(page, expected, offset):
     data = base64.b64decode(page["data_base64"], validate=True)
     require(page["offset"] == offset, "range offset changed")
@@ -215,7 +220,7 @@ class NativeParityHarness(NativeConnectHarness):
         )
         root.selection = self.mcp(
             "get_capabilities",
-            {"device_id": root.device, "selection": encoded_path(root.workspace)},
+            {"device_id": root.device, "selection": device_selection(root.workspace)},
         )["selection"]
         require(
             root.selection["version"] == 2
@@ -260,7 +265,7 @@ class NativeParityHarness(NativeConnectHarness):
             stream.write(expected)
         selected = self.mcp(
             "get_capabilities",
-            {"device_id": root.device, "selection": encoded_path(directory)},
+            {"device_id": root.device, "selection": device_selection(directory)},
         )["selection"]
         require(
             all(selected.get(k) == v for k, v in encoded_path(directory).items()),
@@ -350,7 +355,7 @@ class NativeParityHarness(NativeConnectHarness):
         )
         root.selection = self.mcp(
             "get_capabilities",
-            {"device_id": root.device, "selection": encoded_path(root.workspace)},
+            {"device_id": root.device, "selection": device_selection(root.workspace)},
         )["selection"]
         self.summary["filesystem"] = {
             "bytes_verified": len(expected),
