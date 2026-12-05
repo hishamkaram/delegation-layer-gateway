@@ -258,12 +258,12 @@ func (f *fixture) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		body, err := protocol.EncodeReplyBody(response, f.wireVersion, command.Operation)
+		message, err := fixtureMetadataReply(response, f.wireVersion, command.Operation)
 		if err != nil {
 			return err
 		}
 		reply, stop := context.WithTimeout(ctx, 5*time.Second)
-		err = received.ReplyControl(reply, protocol.Reply{Operation: command.Operation, Body: body}, protocol.ControlCompletion{ProcessBoot: f.peer.ProcessBoot(), Call: received.ControlCall(), Disposition: protocol.ControlSettled})
+		err = received.ReplyControl(reply, message, protocol.ControlCompletion{ProcessBoot: f.peer.ProcessBoot(), Call: received.ControlCall(), Disposition: protocol.ControlSettled})
 		stop()
 		if err != nil {
 			return err
@@ -402,3 +402,11 @@ var (
 	_ gateway.TargetedCapabilities = (*workspaces.Service)(nil)
 	_ workspaces.Store             = (*registry.Store)(nil)
 )
+
+func fixtureMetadataReply(response any, version int, operation protocol.Operation) (protocol.Reply, error) {
+	if failure, ok := response.(protocol.Failure); ok {
+		return protocol.Reply{Operation: operation, Error: &failure}, nil
+	}
+	body, err := protocol.EncodeReplyBody(response, version, operation)
+	return protocol.Reply{Operation: operation, Body: body}, err
+}

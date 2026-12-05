@@ -99,7 +99,7 @@ its own supported defaults. Owner access changes apply live to all owned devices
 ## Connect a device
 
 Use the compatible Native candidate containing `delegate gateway` and its
-workspace-constrained root contract. Native's own installation and engineering
+guarded root and device-path contracts. Native's own installation and engineering
 instructions remain authoritative. The normal root resolver chooses the state;
 an existing legacy root needs Native's explicit offline cutover first. Connect
 never upgrades a busy root or restarts its shared supervisor automatically.
@@ -175,10 +175,41 @@ for expiry. Repeating the exact CLI command cannot mint again because that file
 already exists. Choosing another output file is an explicit new mint, not a
 recovery of the lost token. There is no automatic remint or secret recovery.
 
-## Approve a workspace once
+## Select device access
 
-New profiles expose no workspace. On the device, approve an existing ancestor
-directory:
+New profiles default to unrestricted account filesystem/cwd access. No workspace
+approval is needed. Inspect or explicitly change the committed mode on the device:
+
+```sh
+delegate gateway access show --json
+delegate gateway access set unrestricted --json
+delegate gateway access set workspaces --json
+```
+
+Reconnect without an access-mode option preserves the existing mode. Connect
+accepts `--access-mode unrestricted` or `--access-mode workspaces` explicitly.
+Mode is separate from task execution permission and the provider's actual OS
+containment. New Gateway tasks default permission to unrestricted through the
+Native-owned `gateway-v2` policy; unsupported providers refuse before launch.
+Choose an explicit supported permission when needed. Budgets remain explicit.
+
+Existing profile migration preserves workspace restriction, even with no approved
+workspaces. To deliberately adopt broader access, use the separate access command:
+
+```sh
+delegate gateway access migrate --adopt-unrestricted --json
+```
+
+Historical policy-bearing profiles also need
+`--accept-execution-policy-removal`. This is not an installation upgrade or task
+permission rewrite. Device path tasks need Native's persisted
+`device-path-context-v1` feature. Existing roots use Native's supported explicit
+offline cutover; compiled capability support does not enable an old root.
+
+### Optional workspace restriction and shortcuts
+
+In `workspaces` mode, approve an existing ancestor directory. Approvals can also
+serve as shortcuts in unrestricted mode without changing the mode:
 
 ```sh
 delegate gateway workspace allow /absolute/work --alias work
@@ -191,12 +222,16 @@ Delegate; choose them per task. New profiles do not copy execution policies
 into workspace approvals. Existing policy-bearing profiles require the explicit
 upgrade below before the new connector runs.
 
-The cloud client uses the device's returned scope ID and relative paths:
+The cloud client uses the explicit device and typed selection:
 
 1. `list_devices`: find the requested name, retain its exact device ID, and stop
    if the name is ambiguous or that device is offline.
-2. `list_workspaces`: obtain approved workspace and automatic temporary scope IDs.
-3. `list_directory`: browse the selected scope, starting at `.`; follow page
+2. `get_capabilities`: inspect the dated access mode/revision and Native support.
+   For unrestricted access select `scope_id: "device-filesystem"`, selector
+   version 2, the current `access_revision`, and `absolute_path` (or canonical
+   `absolute_path_base64` for byte names). Restricted scopes come from
+   `list_workspaces` and use their existing relative-path selector.
+3. `list_directory`: browse the selected path; follow every page
    cursors. Hidden files and directories are included. `inspect_git` returns
    structural Git candidates without executing Git or requiring a repository.
 4. `read_file`: request the files/ranges needed to identify the project. Bytes
@@ -207,14 +242,17 @@ The cloud client uses the device's returned scope ID and relative paths:
    Use `list_models` explicitly when model discovery is needed. Discovery may
    launch Native's bounded inspection process; it is not a task or an allowlist.
 6. `prepare_dispatch`: save a random 32-character lowercase hexadecimal
-   `request_id` before calling. Supply the exact device, `selection` (scope ID
-   and relative project path), brief and `native_options`. Select a provider and
+   `request_id` before calling. Supply the exact device, typed `selection`, brief
+   and `native_options`. Select a provider and
    choose `budget` explicitly as a positive duration or `unlimited`; unlimited
    needs Native feature `execution-budget-v1`. Omit other optional fields to
-   use Native defaults, and include required provider
+   use the versioned Native defaults, and include required provider
    options when advertised.
-7. `dispatch_task`: confirm the returned operation exactly once. On uncertainty,
-   resolve that same operation. Never replace it or switch device automatically.
+7. `dispatch_task`: confirm the returned operation. The response distinguishes
+   Native admission from queue/provider/interaction/outcome/closure facts.
+   Repeating confirmation cannot create another send. On refresh failure, retain
+   that identity and inspect its explicit error and dated prior observation.
+   Never replace it or switch device automatically.
 
 No `resolve_project` or manual project alias is needed for this flow. The legacy
 alias tools remain for old project registrations and saved task handles. New
@@ -228,6 +266,20 @@ client token and current owner access policy. Inventory alone does not expose
 files. Revocation is rechecked before sending and returning data. OS permissions
 still apply. Workspace approval is routing authority, not an OS sandbox for a
 provider process.
+
+Unrestricted reads include hidden/binary files and ordinary account-readable
+paths, with normal absolute-symlink semantics. There is no filename/content
+filter. Requested bytes are data; OS permission denial and unsupported special
+file reads are explicit errors. Continue file/log/result pages to EOF. A 64 KiB
+page is not the whole-file limit, and optimistic version checks are not snapshots.
+
+Use `list_native_tasks` and `get_native_task_status` for local and attributed
+tasks without creating a Gateway operation. Read history completeness, current
+observation time and closure independently. `get_native_task`, events/log/result
+tools and `read_native_catalog` expose the closed Native read inventory. These
+read selectors do not authorize mutation. `reply_to_task` and `steer_task` keep
+attributed-operation guards and stable message IDs; continuation uses the existing
+prepared-successor flow.
 
 Linux exposes the whole `/tmp` automatically. macOS exposes both the current
 user's OS temporary directory and shared `/tmp` (canonical `/private/tmp`),
@@ -256,7 +308,8 @@ delegate gateway upgrade --preview --json
 delegate gateway upgrade --accept-execution-policy-removal --json
 ```
 
-The preview is read-only. The apply command coordinates the existing service and
+The preview is read-only. Installation upgrade does not adopt unrestricted
+access; use the explicit access setting/migration above. The apply command coordinates the existing service and
 Native installation owners, removes saved duplicate execution policy, and changes
 only the selected executable under the same-source compare-and-swap guard. Device
 identity, credential, Native root, disabled workspace revisions, old pins and task

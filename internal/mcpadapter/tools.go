@@ -43,7 +43,7 @@ func (a *Adapter) prepare(ctx context.Context, actor domain.Actor, input Prepare
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{OperationID: string(prepared.Correlation.Operation), TaskID: string(prepared.Correlation.Task), ExpiresAt: prepared.ExpiresAt}, nil
+	return projectPrepared(prepared)
 }
 
 func selection(value *string) domain.Selection {

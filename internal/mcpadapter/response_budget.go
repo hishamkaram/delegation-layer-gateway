@@ -45,9 +45,9 @@ func newResponseBudget(discovery int64) *responseByteBudget {
 	return &responseByteBudget{ordinaryLimit: maxResponseCharge - headroom}
 }
 
-func (b *responseByteBudget) scope(initial int64) (*responseScope, error) {
+func (b *responseByteBudget) scope(initial int64, protectedInitial bool) (*responseScope, error) {
 	s := &responseScope{owner: b}
-	if err := s.reserve(initial, true); err != nil {
+	if err := s.reserve(initial, protectedInitial); err != nil {
 		return nil, err
 	}
 	return s, nil

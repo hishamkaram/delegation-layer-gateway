@@ -86,6 +86,8 @@ func requestErrorPresentation(code string) (publicErrorPresentation, bool) {
 
 func nativeErrorPresentation(code string) (publicErrorPresentation, bool) {
 	switch code {
+	case "supervisor_unavailable":
+		return publicErrorPresentation{component: "native", stage: "observation", reason: "native_observer_unavailable", action: "retry_same_read", explanation: "Native could not refresh the supervisor observation. Independently accepted outcome facts remain separate; this failure does not establish provider activity or execution closure."}, true
 	case "unsupported_permission", "unsupported_cwd_encoding", "unsupported_option":
 		return publicErrorPresentation{component: "native", stage: "preparation", reason: "unsupported_native_option", action: "inspect_native_capabilities", explanation: "Native cannot prepare the requested execution option. Inspect supported Native capabilities and the supplied next action."}, true
 	case "unsupported_feature", "delegate_upgrade_required":

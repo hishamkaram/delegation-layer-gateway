@@ -103,13 +103,16 @@ func register[In, Out any](a *Adapter, name, description string, scopes []domain
 
 func failedToolResult[In, Out any](a *Adapter, outValidator *jsonschema.Resolved, ctx context.Context, expires time.Time, scopes []domain.Scope, actor domain.Actor, args In, value Out, callErr error, fallback *ToolError, name string) *mcp.CallToolResult {
 	failure := inputFailure(args, callErr)
+	native, projectionErr := nativeObservationFromError(callErr)
+	if projectionErr != nil {
+		failure = inputFailure(args, projectionErr)
+	}
+	failure.NativeObservation = native
 	if historical, ok := any(value).(historicalObservation); ok {
 		failure.LastObservation = historical.lastObservation()
 	}
-	if failure.LastObservation != nil {
-		if denied := postHandlerOutputFailure(a, ctx, actor, *failure.LastObservation); denied != nil {
-			failure = retainInputFailure(args, denied)
-		}
+	if denied := postHandlerOutputFailure(a, ctx, actor, failure); denied != nil {
+		failure = retainInputFailure(args, denied)
 	}
 	result := recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: failure}, "", fallback, name)
 	if denied, authChallenge := finalToolFailure(a, ctx, expires, scopes, actor, args, failure); denied != nil {
@@ -336,9 +339,7 @@ func toolResult[Out any](schema *jsonschema.Resolved, envelope Envelope[Out], ch
 	envelope.Error = presentPublicError(envelope.Error, tool)
 	data, err := encodeToolEnvelope(envelope)
 	if err != nil || !validJSON(schema, data) {
-		if fallback == nil {
-			fallback = &ToolError{Code: "evidence_invalid"}
-		}
+		fallback = failedToolEncoding(err, tool, fallback)
 		envelope = Envelope[Out]{Error: presentPublicError(fallback, tool)}
 		// The fallback contains only fixed primitive fields, so JSON encoding
 		// cannot fail; retain the error path rather than ignoring that invariant.

@@ -22,30 +22,34 @@ source links. Root owns the checkpoint, regenerated artifacts and final review.
 Gateway schema 10 owns immutable device ownership, current access policy,
 request correlations, execution reservations and durable CLI-routing permits.
 Explicit migration removes obsolete duplicate execution ceilings while
-preserving frozen historical operation bytes. The local profile owns workspace
-approvals, credentials and legacy alias pins. Native alone owns execution-option
+preserving frozen historical operation bytes. The local profile owns access mode/revision, workspace approvals, credentials
+and legacy alias pins. Native alone owns execution-option
 support, defaults and validation, admission, sessions, lifecycle and accepted
 outcomes. Discovery is dated advice, never an execution allowlist.
 
-The normal route browses approved workspaces and Native's automatic whole OS
-temp scopes: Linux `/tmp`; macOS per-user temp and shared `/private/tmp`,
-canonicalized and deduplicated. `list_directory`, `read_file` and `inspect_git`
+New profiles normally browse the unrestricted account filesystem without
+workspace registration. Explicit `workspaces` mode uses approved workspaces and
+Native's automatic whole OS temp scopes: Linux `/tmp`; macOS per-user temp and
+shared `/private/tmp`, canonicalized and deduplicated. Existing profiles preserve
+their restriction unless the owner explicitly adopts unrestricted access. `list_directory`, `read_file` and `inspect_git`
 obtain bounded live Native observations. Requested names and bytes remain exact
 authorized response data and stay out of diagnostics. Git candidates establish
 structure, not validated repository identity. Reads and passive selection create
-no project pin, task or admission namespace. The Gateway keeps local absolute
-paths and CLI tokens behind the connector boundary.
+no project pin, task or admission namespace. Requested absolute paths and byte selectors are authorized response data. CLI
+context and Origin guard tokens remain behind the connector boundary.
 
-`prepare_dispatch` retains an explicit device, scope-relative selector, stable
-client request ID and Native option omissions. Replay lookup precedes live
+`prepare_dispatch` retains an explicit device, typed absolute or restricted-scope
+selector, stable client request ID and Native option intent. New requests select
+Native's unrestricted execution default; explicit choices and continuation
+inheritance remain Native-owned. Unsupported modes refuse before launch. Replay lookup precedes live
 selection and identity allocation. `prepare_continuation` freezes one typed
 successor and exact predecessor guards; omitted selection, brief and options
 inherit. Only budget/model/effort/output-silence overrides are accepted; Native
 decides saved-session eligibility. `dispatch_task` confirms the saved draft.
-New work checks current local approval through CLI Start, then releases that
-lease before Wait. Native owns directory custody and
+New work checks current profile access and any selected workspace approval
+through CLI Start, then releases that lease before Wait. Native owns directory custody and
 canonical-path semantics; same-path replacement does not move a running cwd.
-See [the preparation contract](../docs/contracts.md#scope-relative-preparation).
+See [the preparation contract](../docs/contracts.md#device-and-restricted-scope-preparation).
 
 Legacy `resolve_project` remains a separate alias compatibility route. Same
 request ID returns the first exact pin; changed selection conflicts. Its local

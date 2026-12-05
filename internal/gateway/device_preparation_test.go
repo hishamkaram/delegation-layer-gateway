@@ -99,9 +99,9 @@ type deviceContinuationReplayStore struct {
 	parents int
 }
 
-func (s *deviceContinuationReplayStore) LookupPreparationCandidate(ctx context.Context, actor domain.Actor, device domain.DeviceID, _ domain.RequestID) (domain.PreparedOperation, bool, error) {
+func (s *deviceContinuationReplayStore) LookupPreparationRevision(ctx context.Context, actor domain.Actor, device domain.DeviceID, _ domain.RequestID) (uint64, bool, error) {
 	_, err := s.AuthorizeOwnedDevice(ctx, domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.TaskDispatch})
-	return s.saved, err == nil, err
+	return s.saved.Correlation.Route.AccessRevision, err == nil, err
 }
 
 func (s *deviceContinuationReplayStore) LookupPreparation(_ context.Context, _ domain.Actor, _ domain.DeviceID, _ domain.RequestID, digest domain.Digest) (domain.PreparedOperation, bool, error) {

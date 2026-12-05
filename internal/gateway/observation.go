@@ -9,18 +9,21 @@ import (
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
-type RemoteError struct{ Failure protocol.Failure }
+type RemoteError struct {
+	Failure      protocol.Failure
+	NativeSource *NativeErrorSource
+}
 
 func (e *RemoteError) Error() string { return e.Failure.Code }
 
 func (s *Service) acceptReply(ctx context.Context, actor domain.Actor, c domain.Correlation, transmission domain.Transmission, reply protocol.Reply, scope domain.Scope, cancellation domain.CancellationID) (domain.OperationView, error) {
-	view, _, err := s.acceptObservation(ctx, actor, c, transmission, reply, scope, cancellation)
+	view, _, err := s.acceptObservation(ctx, actor, c, transmission, reply, scope, cancellation, domain.Digest{})
 	return view, err
 }
 
 // acceptObservation returns fresh wire evidence only after its dated projection
 // has passed authorization, binding and Registry continuity checks.
-func (s *Service) acceptObservation(ctx context.Context, actor domain.Actor, c domain.Correlation, transmission domain.Transmission, reply protocol.Reply, scope domain.Scope, cancellation domain.CancellationID) (domain.OperationView, protocol.TaskObservation, error) {
+func (s *Service) acceptObservation(ctx context.Context, actor domain.Actor, c domain.Correlation, transmission domain.Transmission, reply protocol.Reply, scope domain.Scope, cancellation domain.CancellationID, expectedSpec domain.Digest) (domain.OperationView, protocol.TaskObservation, error) {
 	if reply.Validate() != nil {
 		return domain.OperationView{}, protocol.TaskObservation{}, domain.Reject(domain.EvidenceInvalid)
 	}
@@ -29,7 +32,11 @@ func (s *Service) acceptObservation(ctx context.Context, actor domain.Actor, c d
 		return domain.OperationView{}, protocol.TaskObservation{}, err
 	}
 	if reply.Error != nil {
-		return domain.OperationView{}, protocol.TaskObservation{}, &RemoteError{Failure: *reply.Error}
+		failure, err := operationStatusFailure(c, transmission, reply, scope, expectedSpec)
+		if err != nil {
+			return domain.OperationView{}, protocol.TaskObservation{}, err
+		}
+		return domain.OperationView{}, protocol.TaskObservation{}, failure
 	}
 	var observation protocol.TaskObservation
 	if err := protocol.DecodeReplyBody(reply.Body, &observation, protocol.WireVersion3, reply.Operation); err != nil {

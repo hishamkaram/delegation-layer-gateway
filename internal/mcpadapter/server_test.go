@@ -12,6 +12,7 @@ import (
 )
 
 type schemaWire struct {
+	Ref         string                `json:"$ref"`
 	Type        json.RawMessage       `json:"type"`
 	Additional  json.RawMessage       `json:"additionalProperties"`
 	Properties  map[string]schemaWire `json:"properties"`
@@ -38,7 +39,7 @@ type toolWire struct {
 func assertClosed(t *testing.T, schema schemaWire) {
 	t.Helper()
 	if objectSchema(schema.Type) && !bytes.Equal(schema.Additional, []byte("false")) {
-		t.Fatal("Go-derived object schema permits unknown properties")
+		assertTypedMap(t, schema)
 	}
 	for _, property := range schema.Properties {
 		assertClosed(t, property)
@@ -55,6 +56,17 @@ func assertClosed(t *testing.T, schema schemaWire) {
 	for _, branch := range schema.AnyOf {
 		assertClosed(t, branch)
 	}
+}
+
+// Structs stay closed. Native clarification answers and fact dictionaries have
+// arbitrary keys but an explicit checked value schema, never an untyped object.
+func assertTypedMap(t *testing.T, schema schemaWire) {
+	t.Helper()
+	var value schemaWire
+	if len(schema.Properties) != 0 || json.Unmarshal(schema.Additional, &value) != nil || len(value.Type) == 0 && value.Ref == "" {
+		t.Fatal("Go-derived object schema permits untyped unknown properties")
+	}
+	assertClosed(t, value)
 }
 
 func objectSchema(raw json.RawMessage) bool {
@@ -111,7 +123,7 @@ func assertToolOAuth(t *testing.T, tool toolWire, want []string) {
 	}
 }
 
-func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing.T) {
+func TestOfficialSDKHTTPSDiscoversFifteenClosedToolsAndOAuthMetadata(t *testing.T) {
 	f := newFixture(t, 0)
 	session := f.session(t, "alice")
 	if session.InitializeResult().ProtocolVersion != "2026-07-28" {

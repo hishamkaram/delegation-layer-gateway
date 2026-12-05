@@ -19,6 +19,7 @@ import (
 type Recorder interface{ Record(observability.Event) }
 
 type Registry interface {
+	CheckConnection(context.Context, domain.CredentialRef, domain.ConnectionGeneration, time.Time) (domain.Credential, error)
 	CheckOperationAuthority(context.Context, domain.Actor, domain.Correlation, domain.Scope) error
 	CheckOperationAccess(context.Context, domain.Actor, domain.OperationID, domain.Scope) error
 	CheckProjectReadiness(context.Context, domain.ProjectReadinessRequest) (bool, error)
@@ -103,18 +104,19 @@ type Envelope[T any] struct {
 	Error *ToolError `json:"error,omitempty"`
 }
 type ToolError struct {
-	Explanation     string     `json:"explanation,omitempty"`
-	MessageID       string     `json:"message_id,omitempty"`
-	Component       string     `json:"component,omitempty"`
-	Code            string     `json:"code"`
-	Stage           string     `json:"stage,omitempty"`
-	Retryable       bool       `json:"retryable"`
-	OperationID     string     `json:"operation_id,omitempty"`
-	RequestID       string     `json:"request_id,omitempty"`
-	RetryAfterMS    int        `json:"retry_after_ms,omitempty"`
-	ReasonCode      string     `json:"reason_code,omitempty"`
-	NextAction      string     `json:"next_action,omitempty"`
-	LastObservation *Operation `json:"last_observation,omitempty"`
+	NativeObservation *NativeErrorObservation `json:"native_observation,omitempty"`
+	Explanation       string                  `json:"explanation,omitempty"`
+	MessageID         string                  `json:"message_id,omitempty"`
+	Component         string                  `json:"component,omitempty"`
+	Code              string                  `json:"code"`
+	Stage             string                  `json:"stage,omitempty"`
+	Retryable         bool                    `json:"retryable"`
+	OperationID       string                  `json:"operation_id,omitempty"`
+	RequestID         string                  `json:"request_id,omitempty"`
+	RetryAfterMS      int                     `json:"retry_after_ms,omitempty"`
+	ReasonCode        string                  `json:"reason_code,omitempty"`
+	NextAction        string                  `json:"next_action,omitempty"`
+	LastObservation   *Operation              `json:"last_observation,omitempty"`
 }
 
 type (
@@ -216,6 +218,14 @@ type Prepared struct {
 	TaskID      string    `json:"task_id"`
 	ExpiresAt   time.Time `json:"expires_at"`
 }
+
+func projectPrepared(value domain.PreparedOperation) (Prepared, error) {
+	if domain.Token(string(value.Correlation.Operation)) != nil || value.Correlation.Task.Validate() != nil || value.ExpiresAt.IsZero() {
+		return Prepared{}, domain.Reject(domain.EvidenceInvalid)
+	}
+	return Prepared{OperationID: string(value.Correlation.Operation), TaskID: string(value.Correlation.Task), ExpiresAt: value.ExpiresAt}, nil
+}
+
 type Observation struct {
 	Kind            string                     `json:"kind"`
 	ObservedAt      time.Time                  `json:"observed_at"`

@@ -3,6 +3,7 @@ package workspaces
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
@@ -61,10 +62,10 @@ func (s *Service) exchangeOwnedMetadata(ctx context.Context, actor domain.Actor,
 		},
 		Validate: func(reply protocol.Reply, _ domain.Transmission) error { return validate(reply, root) },
 	})
-	if err != nil {
-		return gateway.MetadataSource{}, err
-	}
 	source := gateway.MetadataSource{Binding: domain.OwnedRootBinding{Route: domain.RootRoute{Device: device, Root: root}, Credential: tx.Credential, Connection: tx.Connection}, Operation: operation, Task: nativeTask}
+	if err != nil {
+		return s.failedMetadataSource(ctx, actor, source, err)
+	}
 	// Exchange has returned, including reservation cleanup and its synchronous
 	// routing observer. Recheck the original source after all those callbacks.
 	if err = s.CheckMetadataObservation(ctx, actor, source, nil); err != nil {
@@ -85,8 +86,11 @@ func metadataRoot(snapshot gateway.LinkSnapshot, operation protocol.Operation, b
 			return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required", Component: "connector", NextAction: "upgrade_connector"}}
 		}
 	}
-	if snapshot.CapabilitiesV2.Root == nil || feature != "" && !slices.Contains(snapshot.CapabilitiesV2.Root.Features, feature) {
-		return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required", Component: "native", ReasonCode: feature, NextAction: "upgrade_native"}}
+	if snapshot.CapabilitiesV2.Root == nil {
+		return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "device_not_ready", Component: "native", Stage: "context", ReasonCode: "native_root_uninitialized", NextAction: "initialize_native_root"}}
+	}
+	if feature != "" && !slices.Contains(snapshot.CapabilitiesV2.Root.Features, feature) {
+		return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "unsupported_feature", Component: "native", Stage: "capability", ReasonCode: feature, NextAction: "upgrade_native"}}
 	}
 	return domain.RootGuard(snapshot.CapabilitiesV2.Root.Root), task, nil
 }
@@ -184,4 +188,21 @@ func metadataRequirements(operation protocol.Operation) (domain.ScopeSet, string
 	default:
 		return nil, "", domain.ErrInvalid
 	}
+}
+
+func (s *Service) failedMetadataSource(ctx context.Context, actor domain.Actor, source gateway.MetadataSource, cause error) (gateway.MetadataSource, error) {
+	var remote *gateway.RemoteError
+	if !errors.As(gateway.SoleError(cause), &remote) || remote == nil || remote.Failure.LastObservation == nil {
+		return gateway.MetadataSource{}, cause
+	}
+	provenance := gateway.NativeErrorSource{Metadata: &source}
+	if provenance.ValidateFor(*remote.Failure.LastObservation) != nil {
+		return gateway.MetadataSource{}, domain.Reject(domain.EvidenceInvalid)
+	}
+	if err := s.CheckMetadataObservation(ctx, actor, source, nil); err != nil {
+		return gateway.MetadataSource{}, err
+	}
+	failed := *remote
+	failed.NativeSource = &provenance
+	return source, &failed
 }

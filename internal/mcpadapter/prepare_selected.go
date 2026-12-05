@@ -42,7 +42,7 @@ func (a *Adapter) prepareSelected(ctx context.Context, actor domain.Actor, input
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{OperationID: string(prepared.Correlation.Operation), TaskID: string(prepared.Correlation.Task), ExpiresAt: prepared.ExpiresAt}, nil
+	return projectPrepared(prepared)
 }
 
 func (i PrepareInput) validSelectedPreparation() bool {

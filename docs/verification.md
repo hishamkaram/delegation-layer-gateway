@@ -1,5 +1,117 @@
 # Verification and delivery gates
 
+## December 4 Native parity implementation checkpoint
+
+Implementation started from Gateway
+`a3ab93ccf481f8292973fb7c2fb924db73c254e0` and Native
+`4eadc031b3bab228c3162c0c840b5af47ca11f4c`, preserving the existing explicit
+finite/unlimited execution-budget contract. Bounded workers own Native access,
+Native observation/read APIs, SDK/connector/transport and Gateway presentation;
+Root integrates exact source manifests and owns the two-PR delivery.
+
+Current evidence is development-candidate evidence, not final paired-head proof:
+
+- The selected compiler and compiler tool report Go 1.27.4 with matching explicit
+  `GOROOT` and `GOTOOLCHAIN=local`. Pinned repository tool guards passed.
+- Native argument tests ran five top-level cases (30 run events including
+  subtests) through `go test -json`, exit 0 in 19.308 seconds. An earlier empty
+  filter was compilation only and supplies no runtime proof.
+- An owned Native development CLI, built using a development `go.work` SDK
+  candidate, read 199,947 fixture bytes in four pages through an absolute symlink
+  and non-UTF-8 filename. Each CLI read exited 0; independent fixture bytes/digest
+  and EOF matched. Fixture files/root were removed after all invoked CLI processes
+  exited. No provider/model task was invoked. This is one Linux filesystem case,
+  not connector/WSS/MCP or installed-provider proof.
+- Native `make check-docs` passed in 100.611 seconds against development linkage.
+  It includes configured harness/routing/diagram/docs checks and the provider-guide
+  catalog assertion; it is not the final normal-module `make check` gate.
+- Worker-focused race/CLI/byte-path/provider-frame and publication-guard checks
+  have individual source manifests and raw records. They do not replace Root's
+  integrated gates or independent audit.
+- Native `e414c741a62f1c899ee2a49e5d5a0101372fffbc` consumes immutable SDK
+  `0376217408bb392c5f2733a484b8ba2c1a0d05bd` through ordinary module version
+  `v0.3.1-0.20261204222402-0376217408bb`. `go get` and `go mod tidy` passed with
+  `GOWORK=off`, no replacement, and all 122 consumed source inputs matching the
+  archived SDK. This establishes dependency identity, not final build readiness.
+- The complete Native `make check` at that revision exited 2 after 1,188.256
+  seconds. Static checks, tool verification, packaged skills, diagram checksums,
+  formatting, configuration and vet passed. Lint reported one added test
+  diagnostic above the complexity limit and its configured five-minute timeout.
+  Downstream runtime, Python, CLI/TUI and vulnerability stages were not reached.
+  Cross-package compilation used `GOFLAGS=-p=1`; this is not default-parallel CI
+  proof. The diagnostic repair is included in Native A3 below; this failed run
+  remains failed.
+- Independent Sol and Opus source reviews have produced repairs and further
+  findings; their scopes do not establish whole-pair approval. The separate
+  SDK test-evidence audit and fresh Opus challenge verified the immutable source
+  linkage and bounded race/lint records. The challenger identified two test
+  protection gaps, which remain in the repair/review loop. No historical failed
+  broad run has been converted into a pass.
+
+Native A3 `b649840ffbd800286bdf270cf483688bb3dc1f22` adds the diagnostic
+repair and finalized ownership/closure diagrams. Its documentation gate passed
+in 104.211 seconds on the same production source and final diagram assets.
+Owned Linux CLI/runner builds passed with ordinary SDK S3 module linkage; both
+artifacts' module metadata confirms that exact SDK version and no replacement.
+The complete A3 gate has passed static, package, formatting, vet, configured lint
+and its rejection/tooling fixtures and is currently running the race suite.
+This is an in-progress gate, not a complete pass.
+
+Gateway's affected follow-up race checks passed 27 top-level tests with 75 run
+and pass events in 315.988 seconds. The subsequent header compatibility race
+passed four top-level tests and all 37 run events in 59.805 seconds. Its actual
+HTTP pressure regression first reproduced a 429 for parameterized JSON, then
+passed canonical, charset and case-varied JSON cancellation after the one-line
+repair. Unsupported/malformed media types still reject without Native sends or
+retained charges. Configured six-owner scoped lint passed with zero issues in
+18.509 seconds. These focused results do not replace the complete Gateway gate.
+All 122 SDK inputs consumed by Native still match the immutable S3 archive;
+Gateway's two additional SDK test files do not require a different Native pin.
+
+The earlier Native-access proof record that hashed an installed executable is
+invalid process evidence and excluded from compatibility/acceptance. Its
+replacement uses path/version metadata, native generated schema and schema-file
+hashes. No installed executable-content digest is an acceptance requirement.
+
+**Unverified:** exact final-head `make check` in both repositories, paired actual
+process flow, final independent Sol/Opus/security/concurrency reviews, the separate
+test-with-evidence audit and Opus challenge. Those gates are still pending.
+Installed-provider execution, native macOS, distinct networks and actual
+ChatGPT/Claude Cloud acceptance are separate remaining evidence categories;
+historical runs below cannot validate these changed contracts.
+
+### Local parity process acceptance
+
+`scripts/e2e_native_parity.py` uses the existing Native process and cleanup owners.
+Supply the candidate Gateway and adjacent Native/runner binaries, the selected
+installed supervisor pair, the existing helper built with `-tags=e2e`, and the
+matching Native source checkout:
+
+```sh
+python3 scripts/e2e_native_parity.py --run-native \
+  --gateway /absolute/candidate/gateway \
+  --delegate /absolute/candidate/delegate \
+  --delegate-run /absolute/candidate/delegate-run \
+  --pueue /absolute/installed/pueue \
+  --pueued /absolute/installed/pueued \
+  --fixture-tool /absolute/candidate/gateway-e2e-fixture \
+  --delegate-repository /absolute/pinned/native-checkout \
+  --work-parent /short/owned/parent
+```
+
+The opt-in journey plans exactly two zero-paid, read-only Pi fixture executions:
+one local task and one Gateway-attributed task, each with a 30-second budget.
+It checks unrestricted file selection, byte paths, full range reads through EOF,
+local and attributed task reads, current facts, repeated confirmation without
+resending, disconnect observations and revocation. An unsupported omitted
+execution permission must fail before another provider execution. The retained
+summary must establish task/process closure and cleanup; an HTTP error or a
+closed socket does not establish either.
+
+This journey does not prove Codex unrestricted execution, provider interaction
+or continuation, installation defaults, native macOS, distinct networks, or
+actual ChatGPT/Claude Cloud behavior. Those require separate evidence.
+
 ## November 14 public Native onboarding checkpoint
 
 **Verification is still in progress.** Native correction

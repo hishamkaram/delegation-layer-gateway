@@ -9,10 +9,17 @@ must explicitly choose a positive execution duration or `unlimited`; there is no
 automatic time budget. Delegate retains supervision and cancellation. Unlimited
 requests require matching Native capability support.
 
-Workspace browsing, requested file reads, automatic OS temporary scopes and
-Native-owned provider discovery remain available. Connect once
-with `delegate gateway connect`, then approve a workspace once; project aliases
-are not part of the new task flow. The [release assessment](docs/release-assessment.md)
+The native-parity candidate adds unrestricted filesystem/cwd access for new
+profiles, optional workspace restriction, Native-owned unrestricted execution
+defaults, local-task reads and current lifecycle observations. Existing profiles
+keep their prior restriction until explicitly changed. Unsupported provider
+permissions fail before launch. This candidate requires the coordinated Native
+and Gateway changes; historical acceptance below does not validate it.
+
+Connect with `delegate gateway connect`; the candidate needs no workspace
+approval in unrestricted mode. Use `delegate gateway access show` to inspect the
+committed policy. Project aliases remain a legacy route.
+The [release assessment](docs/release-assessment.md)
 separates current budget acceptance from historical cloud and installation evidence.
 Start with the [Native connection guide](docs/native-connect.md) and
 [cloud refresh setup](docs/cloud-login.md). Installed releases and the historical

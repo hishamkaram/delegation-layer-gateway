@@ -47,7 +47,7 @@ func (a *Adapter) prepareContinuation(ctx context.Context, actor domain.Actor, i
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{OperationID: string(prepared.Correlation.Operation), TaskID: string(prepared.Correlation.Task), ExpiresAt: prepared.ExpiresAt}, nil
+	return projectPrepared(prepared)
 }
 
 func (i PrepareContinuationInput) valid() bool {

@@ -155,8 +155,10 @@ func checkServiceFailureCodeContract(t *testing.T, contract failureContractCase,
 	t.Helper()
 	f, command := contract.setup(t)
 	f.state.CollectExit, f.state.CollectFailure = 1, nativeCode
+	armCollectionResponseEvidence(f)
 	f.writeState()
 	reply := serviceReply(t, f, command, contract.version)
+	assertCollectionResponseEvidence(t, f, nativeCode)
 	if contract.legacy {
 		assertLegacyFailureCodeJSON(t, reply, legacyCode)
 		return
@@ -166,9 +168,44 @@ func checkServiceFailureCodeContract(t *testing.T, contract failureContractCase,
 	}
 }
 
+func armCollectionResponseEvidence(f *fixture) {
+	next := f.state
+	next.AfterCollect = nil
+	next.Mode = "collect-response-emitted:" + f.state.CollectFailure
+	f.state.AfterCollect = &next
+}
+
+func helperCollectionResponseEmitted(t *testing.T, f *fixture, nativeCode string) bool {
+	t.Helper()
+	state, code := readHelperState(f.config.Projects[0].Root)
+	if code != 0 {
+		t.Fatal("cannot read fixture collection evidence", code)
+	}
+	return state.Mode == "collect-response-emitted:"+nativeCode && state.CollectFailure == nativeCode && state.CollectExit == 1
+}
+
+func assertCollectionResponseEvidence(t *testing.T, f *fixture, nativeCode string) {
+	t.Helper()
+	collects := 0
+	for _, call := range f.calls() {
+		if call.Command == "collect" {
+			collects++
+		}
+	}
+	// The helper advances AfterCollect only after writing its complete response.
+	// A started command alone cannot distinguish this from preflight expiry.
+	if collects != 1 || !helperCollectionResponseEmitted(t, f, nativeCode) {
+		t.Fatal("legacy result lacks completed Native collection evidence", collects)
+	}
+	if status := f.adapter.Status(); status.Active != 0 || status.CleanupPending != 0 {
+		t.Fatal("collection response returned before its CLI owner settled")
+	}
+}
+
 func TestCompatibilityControlDeadlineCanPreemptNativeFailure(t *testing.T) {
 	f, _, task := newRoutedFixture(t)
 	f.state.CollectExit, f.state.CollectFailure = 1, "unsupported_option"
+	armCollectionResponseEvidence(f)
 	f.writeState()
 	config := f.adapter.snapshot().Config
 	config.ControlTimeout = time.Nanosecond
@@ -180,6 +217,9 @@ func TestCompatibilityControlDeadlineCanPreemptNativeFailure(t *testing.T) {
 	if reply.Error == nil || reply.Error.Code != "expired" || reply.Error.Stage != "" {
 		t.Fatalf("expired control claimed Native's not-yet-observed failure: %+v", reply.Error)
 	}
+	if helperCollectionResponseEmitted(t, f, "unsupported_option") {
+		t.Fatal("expired control claimed a completed Native collection response")
+	}
 	for _, call := range f.calls() {
 		if call.Command == "collect" {
 			t.Fatal("expired fixture control reached Native collection")
@@ -190,6 +230,7 @@ func TestCompatibilityControlDeadlineCanPreemptNativeFailure(t *testing.T) {
 func TestCompatibilityOneSecondBudgetCanPreemptLaterNativeFailure(t *testing.T) {
 	f, _, task := newRoutedFixture(t)
 	f.state.CollectExit, f.state.CollectFailure = 1, "unsupported_option"
+	armCollectionResponseEvidence(f)
 	f.writeState()
 	peer := &fakePeer{incoming: make(chan control, 1)}
 	attachedService(t, f, peer)
@@ -219,6 +260,9 @@ func TestCompatibilityOneSecondBudgetCanPreemptLaterNativeFailure(t *testing.T) 
 		if call.Command == "collect" {
 			t.Fatal("exhausted fixture budget reached the later Native failure")
 		}
+	}
+	if helperCollectionResponseEmitted(t, f, "unsupported_option") {
+		t.Fatal("preflight timeout satisfied the Native collection evidence oracle")
 	}
 }
 

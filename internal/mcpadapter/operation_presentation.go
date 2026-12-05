@@ -187,10 +187,15 @@ func (i SteerInput) retainedMessageID() string {
 }
 
 func (e *ToolError) responseAuthority(ctx context.Context, a *Adapter, actor domain.Actor) error {
-	if e.LastObservation == nil {
-		return nil
+	if e.LastObservation != nil {
+		if err := e.LastObservation.responseAuthority(ctx, a, actor); err != nil {
+			return err
+		}
 	}
-	return e.LastObservation.responseAuthority(ctx, a, actor)
+	if e.NativeObservation != nil {
+		return e.NativeObservation.responseAuthority(ctx, a, actor)
+	}
+	return nil
 }
 
 func (i RangeInput) responseAuthority(ctx context.Context, a *Adapter, actor domain.Actor) error {

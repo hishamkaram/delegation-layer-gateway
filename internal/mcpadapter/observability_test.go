@@ -27,19 +27,41 @@ func TestToolEncodingFallbackIsRecordedAsErrorWithoutContent(t *testing.T) {
 	check(t, err)
 	validator, err := schema.Resolve(nil)
 	check(t, err)
+	t.Run("synthetic_size_boundary", func(t *testing.T) {
+		// Direct encoder stress bypasses producer validity. This is not a valid
+		// Registry device or Native-produced metadata claim.
+		value := DevicePage{Devices: []Device{{Name: strings.Repeat(privateCanary, (1<<20)/len(privateCanary)+1)}}}
+		failure := assertRecordedEncodingFailure(t, validator, value, "resource_limit")
+		if failure.ReasonCode != "response_too_large" || failure.Stage != "response" {
+			t.Fatal("encoder size failure lost its resource cause")
+		}
+	})
+	t.Run("small_schema_mismatch", func(t *testing.T) {
+		value := Prepared{OperationID: privateCanary, TaskID: strings.Repeat("a", 32), ExpiresAt: time.Now().UTC()}
+		encoded, err := json.Marshal(Envelope[Prepared]{Data: &value})
+		check(t, err)
+		if validJSON(validator, encoded) {
+			t.Fatal("wrong data DTO unexpectedly matched the device-page schema")
+		}
+		assertRecordedEncodingFailure(t, validator, value, "evidence_invalid")
+	})
+}
+
+func assertRecordedEncodingFailure[Out any](t *testing.T, validator *jsonschema.Resolved, value Out, code string) *ToolError {
+	t.Helper()
 	events := &toolEvents{}
 	adapter := &Adapter{options: Options{Recorder: events}}
-	value := DevicePage{Devices: []Device{{Name: strings.Repeat(privateCanary, (1<<20)/len(privateCanary)+1)}}}
-	scope, err := newResponseBudget(0).scope(responseFramingMargin)
+	scope, err := newResponseBudget(0).scope(responseFramingMargin, false)
 	check(t, err)
 	t.Cleanup(scope.close)
 	ctx := context.WithValue(t.Context(), responseScopeKey{}, scope)
-	result := recordedToolResult(ctx, adapter, domain.Actor{Principal: "principal"}, validator, Envelope[DevicePage]{Data: &value}, "", nil)
-	expectError[DevicePage](t, result, "evidence_invalid")
+	result := recordedToolResult(ctx, adapter, domain.Actor{Principal: "principal"}, validator, Envelope[Out]{Data: &value}, "", nil)
+	expectError[Out](t, result, code)
 	if len(events.values) != 1 || events.values[0] != (observability.Event{Code: observability.MCPToolErrorReady, Principal: "principal"}) {
 		t.Fatal("encoding fallback was recorded as successful data or leaked a caller value")
 	}
 	assertPublic(t, result)
+	return decodeResult[Out](t, result).Error
 }
 
 func TestSDKToolAuditAndMetricsContainOnlyClosedMetadata(t *testing.T) {

@@ -23,10 +23,10 @@ func responseUsed(b *responseByteBudget) int64 { b.mu.Lock(); defer b.mu.Unlock(
 
 func TestResponseBudgetKeepsControlHeadroomAndRejectsLatePublish(t *testing.T) {
 	b := newResponseBudget(1000)
-	large, err := b.scope(1000)
+	large, err := b.scope(1000, false)
 	check(t, err)
 	check(t, large.reserve(b.ordinaryLimit-responseUsed(b), false))
-	control, err := b.scope(6*maxRequestBodyBytes + responseFramingMargin + 1000)
+	control, err := b.scope(6*maxRequestBodyBytes+responseFramingMargin+1000, true)
 	check(t, err)
 	check(t, control.reserve(12*protocol.MaxProtectedFrameBytes, true))
 	if err = large.reserve(1, false); err == nil {
@@ -53,10 +53,12 @@ func TestResponseCapacityRetainsIdentityAndAllowsBoundedCancellation(t *testing.
 	if p.Error != nil || p.Data == nil {
 		t.Fatal("preparation failed")
 	}
-	hold, err := f.adapter.responseBudget.scope(0)
+	hold, err := f.adapter.responseBudget.scope(0, false)
 	check(t, err)
 	t.Cleanup(hold.close)
-	check(t, hold.reserve(f.adapter.responseBudget.ordinaryLimit-responseUsed(f.adapter.responseBudget), false))
+	// This case targets publication capacity after HTTP initial admission. Initial
+	// capacity refusal is protected separately by the real HTTP pressure test.
+	f.adapter.options.Operations = &resultPressureOperations{Operations: f.service, budget: f.adapter.responseBudget, hold: hold}
 	input := args(t, OperationInput{OperationID: p.Data.OperationID})
 	r := decodeResult[Operation](t, f.call(t, session, "get_task_status", input))
 	assertResponseCapacityFailure(t, r, p.Data.OperationID)
@@ -75,9 +77,23 @@ func TestResponseCapacityRetainsIdentityAndAllowsBoundedCancellation(t *testing.
 	t.Logf("immutable_discovery_charge_bytes=%d ordinary_payload_ceiling_bytes=%d aggregate_bytes=%d", f.adapter.discoveryCharge, f.adapter.responseBudget.ordinaryLimit, maxResponseCharge)
 }
 
+type resultPressureOperations struct {
+	Operations
+	budget *responseByteBudget
+	hold   *responseScope
+	once   sync.Once
+}
+
+func (o *resultPressureOperations) Status(ctx context.Context, actor domain.Actor, id domain.OperationID) (domain.OperationView, error) {
+	value, err := o.Operations.Status(ctx, actor, id)
+	var pressureErr error
+	o.once.Do(func() { pressureErr = o.hold.reserve(o.budget.ordinaryLimit-responseUsed(o.budget), false) })
+	return value, errors.Join(err, pressureErr)
+}
+
 func TestInitialResponseCapacityFailsBeforeSDKWithoutEchoingID(t *testing.T) {
 	f := newFixture(t, 0)
-	hold, err := f.adapter.responseBudget.scope(maxResponseCharge)
+	hold, err := f.adapter.responseBudget.scope(maxResponseCharge, true)
 	check(t, err)
 	t.Cleanup(hold.close)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":"unparsed-private-id","method":"tools/list"}`))

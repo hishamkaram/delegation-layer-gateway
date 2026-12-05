@@ -2,6 +2,7 @@ package mcpadapter
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,12 +12,14 @@ import (
 )
 
 type interactionInputBackend struct {
+	calls int
 	Operations
 	correlation domain.Correlation
 	received    domain.NativeInteractionMessage
 }
 
 func (b *interactionInputBackend) Interact(_ context.Context, _ domain.Actor, _ domain.OperationID, message domain.NativeInteractionMessage) (gateway.InteractionResult, error) {
+	b.calls++
 	b.received = message
 	return gateway.InteractionResult{Correlation: b.correlation, Delivery: domain.NativeInteractionDelivery{MessageID: message.ID, State: "queued"}}, nil
 }
@@ -36,6 +39,14 @@ func TestMCPReplyPreservesUnicodeAndHyphenQuestionIDsThroughStrictInput(t *testi
 	result := decodeResult[InteractionDelivery](t, f.call(t, session, "reply_to_task", args(t, input)))
 	if result.Error != nil || result.Data == nil || result.Data.Delivery.State != "queued" || !reflect.DeepEqual(backend.received.Answers, input.Answers) || backend.received.ID != input.MessageID || backend.received.RequestID != input.RequestID {
 		t.Fatalf("valid Native question identifiers were rejected or changed: %+v", result.Error)
+	}
+	raw := args(t, input)
+	unknown := append(append([]byte(nil), raw[:len(raw)-1]...), []byte(`,"unexpected":true}`)...)
+	expectError[InteractionDelivery](t, f.call(t, session, "reply_to_task", json.RawMessage(unknown)), "invalid_request")
+	duplicate := json.RawMessage(`{"operation_id":"` + input.OperationID + `","message_id":"` + input.MessageID + `","request_id":"request","answers":{"question-one":["yes"],"question-one":["no"]}}`)
+	expectError[InteractionDelivery](t, f.call(t, session, "reply_to_task", duplicate), "invalid_request")
+	if backend.calls != 1 {
+		t.Fatal("closed struct or duplicate map input reached Native interaction")
 	}
 	if len(f.link.commands) != 0 {
 		t.Fatal("input parsing test launched Native work")

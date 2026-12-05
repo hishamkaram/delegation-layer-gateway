@@ -133,8 +133,12 @@ func (m *MetadataControls) exchangeReserved(ctx context.Context, call MetadataCa
 		return protocol.Reply{}, tx, domain.Reject(domain.EvidenceInvalid)
 	}
 	if reply.Error != nil {
+		failure, failureErr := metadataStatusFailure(call.Command, *reply.Error)
+		if failureErr != nil {
+			return protocol.Reply{}, tx, failureErr
+		}
 		attempt.replyValid = true
-		return protocol.Reply{}, tx, &RemoteError{Failure: *reply.Error}
+		return protocol.Reply{}, tx, failure
 	}
 	tx.Now = m.now()
 	if result = call.Validate(reply, tx); result != nil {

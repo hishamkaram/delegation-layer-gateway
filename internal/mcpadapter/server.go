@@ -163,11 +163,11 @@ func (a *Adapter) admitHTTPRate(writer http.ResponseWriter, info *auth.TokenInfo
 }
 
 func (a *Adapter) reserveHTTPResponse(writer http.ResponseWriter, request *http.Request) (*responseScope, bool) {
-	rawBytes := maxRequestBodyBytes
+	rawBytes, protectedInitial := maxRequestBodyBytes, false
 	if body, ok := request.Body.(replayBody); ok {
-		rawBytes = body.Size
+		rawBytes, protectedInitial = body.Size, body.protectedInitial
 	}
-	scope, err := a.responseBudget.scope(6*int64(rawBytes) + responseFramingMargin + a.discoveryCharge)
+	scope, err := a.responseBudget.scope(6*int64(rawBytes)+responseFramingMargin+a.discoveryCharge, protectedInitial)
 	if err != nil {
 		writer.Header().Set("Retry-After", "1")
 		http.Error(writer, "response_capacity_unavailable", http.StatusTooManyRequests)

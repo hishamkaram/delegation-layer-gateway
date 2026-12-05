@@ -1,5 +1,32 @@
 # Release assessment
 
+## Native parity candidate — 4 December 2026
+
+The paired implementation changes Native and Gateway together: unrestricted
+new-profile filesystem/cwd access, explicit restricted mode, Native-owned
+Gateway execution defaults, full paged Native reads, current lifecycle facts,
+typed refresh failures and guarded interaction controls. Existing profiles keep
+their prior restriction unless explicitly changed. Unsupported unrestricted
+provider execution refuses before launch.
+
+This is not a release-readiness claim. The immutable SDK → Native → Gateway
+source pins, consumed-source comparison, full exact-head checks, paired-process
+acceptance and independent Sol/Opus/security/concurrency reviews must be recorded
+for this candidate. A separate test-with-evidence auditor and Opus challenger
+must examine actual code and evidence. Every substantiated in-scope finding,
+including low-severity findings, is fixed and independently rechecked before
+the two PR gates pass. CI/review findings re-enter that loop.
+
+Installed-provider, native macOS, multi-network and actual Cloud-client evidence
+remain distinct. Earlier recorded runs below do not validate changed defaults,
+new device paths or read/control contracts. No task timeout, connection closure
+or missing evidence may be counted as success or Native lifetime closure.
+
+The [verification record](verification.md#december-4-native-parity-implementation-checkpoint)
+tracks immutable SDK S3 / Native A2 linkage, the failed full Native gate, bounded
+checks and the remaining repair/review work. Deployment and paid/live
+acceptance require the exact authorized environment and budget.
+
 ## Gateway 0.3.0 and Delegate 0.10.0 — 29 November 2026
 
 Gateway **0.3.0** pairs with Delegate **0.10.0** for explicit execution budgets.

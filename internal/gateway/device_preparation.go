@@ -9,7 +9,7 @@ import (
 
 // Registry owns the retained caller identity; this port reveals no request body.
 type preparationCandidateStore interface {
-	LookupPreparationCandidate(context.Context, domain.Actor, domain.DeviceID, domain.RequestID) (domain.PreparedOperation, bool, error)
+	LookupPreparationRevision(context.Context, domain.Actor, domain.DeviceID, domain.RequestID) (uint64, bool, error)
 }
 
 // capturePreparationSelection preserves an omitted revision across retries.
@@ -34,15 +34,15 @@ func (s *Service) capturePreparationSelection(ctx context.Context, actor domain.
 	if !ok {
 		return protocol.FileSelection{}, domain.Reject(domain.EvidenceInvalid)
 	}
-	prior, found, err := store.LookupPreparationCandidate(ctx, actor, device, request)
+	revision, found, err := store.LookupPreparationRevision(ctx, actor, device, request)
 	if err != nil {
 		return protocol.FileSelection{}, err
 	}
 	if found {
-		if prior.Correlation.Route.AccessRevision == 0 {
+		if revision == 0 {
 			return protocol.FileSelection{}, domain.Reject(domain.Conflict)
 		}
-		selection.AccessRevision = prior.Correlation.Route.AccessRevision
+		selection.AccessRevision = revision
 		return selection, nil
 	}
 	snapshot, err := s.link.Snapshot(device)

@@ -44,12 +44,12 @@ func lookupPreparation(ctx context.Context, tx *sql.Tx, owner domain.PrincipalID
 	return prior, true, nil
 }
 
-// LookupPreparationCandidate exposes only immutable identity for exact replay
+// LookupPreparationRevision exposes only the captured revision for exact replay
 // comparison. Current dispatch authority is required even after body disposal.
-func (s *Store) LookupPreparationCandidate(ctx context.Context, actor domain.Actor, device domain.DeviceID, request domain.RequestID) (domain.PreparedOperation, bool, error) {
+func (s *Store) LookupPreparationRevision(ctx context.Context, actor domain.Actor, device domain.DeviceID, request domain.RequestID) (uint64, bool, error) {
 	authority := domain.OwnedDeviceRequest{Actor: actor, Device: device, Scope: domain.TaskDispatch}
 	if authority.Validate() != nil || domain.TaskID(request).Validate() != nil {
-		return domain.PreparedOperation{}, false, domain.ErrInvalid
+		return 0, false, domain.ErrInvalid
 	}
 	type result struct {
 		prior domain.PreparedOperation
@@ -62,7 +62,7 @@ func (s *Store) LookupPreparationCandidate(ctx context.Context, actor domain.Act
 		prior, found, err := lookupPreparationCandidate(ctx, tx, actor.Principal, device, request)
 		return result{prior: prior, found: found}, err
 	})
-	return value.prior, value.found, err
+	return value.prior.Correlation.Route.AccessRevision, value.found, err
 }
 
 func lookupPreparationCandidate(ctx context.Context, tx *sql.Tx, owner domain.PrincipalID, device domain.DeviceID, request domain.RequestID) (domain.PreparedOperation, bool, error) {
