@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,6 +81,56 @@ func TestPublicErrorPresentationPreservesNativeFieldsAndClassifierTruth(t *testi
 	pending := presentPublicError(&ToolError{Code: "admission_unknown", OperationID: "original", Retryable: true}, "dispatch_task")
 	if pending.NextAction != "resolve_operation" || !pending.Retryable {
 		t.Fatal("uncertain admission suggested replacement work")
+	}
+}
+
+type nativeEventsPresentationBackend struct {
+	nativeReadBackend
+	failure *gateway.RemoteError
+	device  domain.DeviceID
+	query   protocol.NativeTaskQuery
+	calls   int
+}
+
+func (b *nativeEventsPresentationBackend) ObserveNativeTask(_ context.Context, _ domain.Actor, device domain.DeviceID, query protocol.NativeTaskQuery) (gateway.MetadataObservation[protocol.NativeTaskPage], error) {
+	b.device, b.query = device, query
+	b.calls++
+	return gateway.MetadataObservation[protocol.NativeTaskPage]{}, b.failure
+}
+
+func TestMCPInteractionUnavailableExplainsKnownNativeFailure(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		native protocol.Failure
+		reason string
+	}{
+		// Sanitized shape captured by Linux/public SDK reads 104 and 105.
+		{"captured", protocol.Failure{Code: "interaction_unavailable", Component: "native", Stage: "observe", NextAction: "stop_and_report"}, "native_interaction_unavailable"},
+		{"provided_native_fields", protocol.Failure{Code: "interaction_unavailable", Component: "native", Stage: "interaction", ReasonCode: "interaction_policy_unavailable", NextAction: "check_status", Retryable: true}, "interaction_policy_unavailable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			remote := &gateway.RemoteError{Failure: test.native}
+			backend := &nativeEventsPresentationBackend{failure: remote}
+			f := newConfiguredFixture(t, 0, nil, func(options *Options) { options.Workspaces = backend })
+			device := ownedFilesystemDevice(t, f)
+			id := strings.Repeat("a", 32)
+			input := NativeEventsInput{NativeTaskRef: NativeTaskRef{DeviceID: string(device), TaskID: id}}
+			raw := f.call(t, f.session(t, "read"), "get_native_task_events", args(t, input))
+			result := decodeResult[NativeTaskData](t, raw)
+			if result.Error == nil || result.Data != nil || !raw.IsError {
+				t.Fatal("unavailable interaction became successful task data")
+			}
+			want := &ToolError{Code: test.native.Code, Component: test.native.Component, Stage: test.native.Stage, Retryable: test.native.Retryable, NextAction: test.native.NextAction, ReasonCode: test.reason, Explanation: "Native interaction is unavailable for this task or channel. Use task status and logs to inspect execution evidence."}
+			if !reflect.DeepEqual(result.Error, want) {
+				t.Fatalf("known Native interaction failure lost its explanation or authoritative fields: got %+v, want %+v", result.Error, want)
+			}
+			if backend.calls != 1 || backend.device != device || !reflect.DeepEqual(backend.query, protocol.NativeTaskQuery{Operation: "events", TaskID: id}) {
+				t.Fatal("read selector changed or unavailable interaction was retried")
+			}
+			if remote.Failure != test.native {
+				t.Fatal("presentation mutated the original Native failure")
+			}
+		})
 	}
 }
 

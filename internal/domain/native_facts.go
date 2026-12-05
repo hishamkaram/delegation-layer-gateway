@@ -130,15 +130,20 @@ func validateNativeStop(stop NativeTasklifecycleCurrentStopObservation, id, spec
 }
 
 func validateNativeStopRequest(request *NativeTaskStopRequestRecord, id, spec string) error {
-	if request == nil || TaskID(request.TaskID).Validate() != nil || TaskID(request.RequestID).Validate() != nil || id != "" && request.TaskID != id || spec != "" && request.SpecSHA256 != spec {
+	if request == nil || TaskID(request.TaskID).Validate() != nil || id != "" && request.TaskID != id || spec != "" && request.SpecSHA256 != spec {
 		return ErrInvalid
 	}
 	switch request.Cause {
-	case "user", "budget", "output-silence", "automatic-abandonment":
-		return nil
-	default:
-		return ErrInvalid
+	case "budget", "output-silence":
+		if request.RequestID == request.Cause {
+			return nil
+		}
+	case "user", "automatic-abandonment":
+		if TaskID(request.RequestID).Validate() == nil {
+			return nil
+		}
 	}
+	return ErrInvalid
 }
 
 func validateNativeExecution(execution *NativeTasklifecycleCurrentExecutionObservation) error {
