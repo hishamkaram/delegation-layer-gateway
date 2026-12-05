@@ -330,6 +330,39 @@ same-profile invocation after recorded exact-job cleanup; uncertainty does not.
 retry guidance. See Native's
 [upgrade procedure](https://github.com/hishamkaram/delegation-layer/blob/main/docs/gateway-connect.md#native-root-and-profile).
 
+When installed Native help supports them, separate passive
+`gateway upgrade --preview --observe-invocation --json` and `--observe-progress`
+reads distinguish retained installation comparisons from recorded result/proof
+facts. Neither read proves current execution, closure or retry eligibility.
+An explicitly authorized `--accept-execution-policy-removal
+--resume-retained-current` request is limited to Native's supported failed class
+or an already no-new constrained request. Native selects the retained target,
+skips Ensure and freshly verifies readiness before source CAS/service start.
+It does not replay earlier maintenance or infer its missing operation ID.
+`gateway_upgrade_resume_absent`, `gateway_upgrade_resume_incomplete` and
+`gateway_upgrade_resume_not_eligible` are distinct precondition refusals; preserve
+their `inspect_same_profile` action and stop the attempt. Read the canonical
+[recovery contract](https://github.com/hishamkaram/delegation-layer/blob/main/docs/gateway-connect.md#constrained-retained-current-recovery)
+before applying it. Gateway adds no recovery authority, and service startup
+still does not prove WSS connectivity, provider authentication or Cloud execution.
+
+The explicit resume is macOS-only; `gateway_upgrade_resume_unsupported` does not
+mean a journal was evaluated. `gateway_upgrade_target_unavailable` reports target
+lookup/validation failure, while `gateway_upgrade_target_changed` reports changed
+canonical resolution. Neither means corrupt metadata or permits a fallback.
+Keep the original selection and inspect the same profile.
+
+Local status/doctor can successfully return `identity_in_use=true` with unknown
+credential state and omitted device/generation facts. A zero expiry is unset,
+not an observed certificate failure. Preserve this unobserved shape; it does not
+identify the holder, prove connectivity, or justify repeating an accepted upgrade.
+
+Current Native's `gateway_native_readiness_required` identifies a known pending
+transition/handoff that a no-new restriction cannot perform. Follow
+`inspect_same_profile`, without bypassing the restriction. Older retained children
+can still emit legacy `gateway_source_conflict` without a detail; a new parent
+cannot recover the erased reason from that reply.
+
 For a standalone legacy connector configuration, stop that connector first:
 
 ```sh
