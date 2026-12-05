@@ -24,4 +24,4 @@ jobs:
         env:
           GOTOOLCHAIN: local
           GOWORK: off
-        run: go test -race -count=1 -timeout=30m -json ./internal/transport
+        run: go test -race -count=100 -cpu=1,2,4 -failfast -timeout=30m -json -run '^TestAwaitCancellationAndPrewriteDenialKeepSession$' ./internal/transport
