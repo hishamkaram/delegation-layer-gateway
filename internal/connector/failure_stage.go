@@ -108,6 +108,8 @@ func safeNativeStage(stage string) string {
 		return stage
 	case "prepare-model-discovery", "open-state", "close-state", "close-supervisor":
 		return stage
+	case "device_selector", "device_scope", "directory_open", "directory_close", "file_stat", "file_close", "inspect", "root_close", "scope_open", "scope_close":
+		return stage
 	case "request", "root", "observe", "context", "cursor", "directory_scan", "file_kind", "file_link", "file_open", "file_read", "git_inspect", "list_options", "metadata", "metadata_read", "observation_options", "operation", "range", "read_options", "response_encoding", "root_guard", "scope", "scope_identity", "scopes", "scopes_options", "selector", "temp_lookup", "temp_scope", "version", "workspace_guard", "dispatch", "wait", "collect", "context-inspect", "context-initialize", "task-namespace", "verify-result", "validate-request", "prepare-provider", "finalize-provider", "select-provider", "validate-profile", "record-runtime-capability", "prepare-supervisor-executables", "prepare-supervisor-options", "start-supervisor", "inspect-provider", "prepare-task-submission", "resolve-runner", "resolve-state-root", "prepare-workspace", "resolve-predecessor", "load-predecessor", "load-continuation-session", "validate-continuation", "resolve-continuation-supervisor", "resolve-continuation-provider", "check-continuation-capability":
 		return stage
 	default:
