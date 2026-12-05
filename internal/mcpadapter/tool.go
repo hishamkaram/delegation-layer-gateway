@@ -39,7 +39,11 @@ func register[In, Out any](a *Adapter, name, description string, scopes []domain
 	if err != nil {
 		return fmt.Errorf("resolve tool input: %w", err)
 	}
-	output, err := jsonschema.For[Envelope[Out]](nil)
+	outputOptions, err := filesystemOutputSchemaOptions(name)
+	if err != nil {
+		return fmt.Errorf("build filesystem output schema: %w", err)
+	}
+	output, err := jsonschema.For[Envelope[Out]](outputOptions)
 	if err != nil {
 		return fmt.Errorf("build tool output: %w", err)
 	}
