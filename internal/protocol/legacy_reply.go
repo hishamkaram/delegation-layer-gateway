@@ -40,6 +40,7 @@ type (
 		ExecutionClosurePending string            `json:"execution_closure_pending,omitempty"`
 	}
 )
+
 type (
 	legacyWireProvider struct {
 		Provider         string   `json:"provider"`
