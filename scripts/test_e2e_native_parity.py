@@ -3,7 +3,9 @@
 import base64
 import copy
 import hashlib
+import json
 from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -110,23 +112,94 @@ class IdentityAndCleanupTests(unittest.TestCase):
         class StopAfterIntake(Exception):
             pass
 
-        harness = object.__new__(NativeParityHarness)
-        harness.args = SimpleNamespace(gateway=Path("/fixture/gateway"))
-        harness.gateway_config_path = Path("/fixture/gateway.json")
-        harness.roots = []
-        harness.command = mock.Mock()
-        root = mock.Mock(base=Path("/fixture/parity"))
-        harness.start_native_connector = mock.Mock(side_effect=StopAfterIntake)
-        with (
-            mock.patch("e2e_native_parity.ParityRoot", return_value=root),
-            mock.patch.object(Path, "read_text", return_value='{"device_id":"device"}'),
-            self.assertRaises(StopAfterIntake),
-        ):
-            harness.start_connectors()
-        harness.start_native_connector.assert_called_once_with(
-            root, root.base / "native-enrollment.json"
-        )
-        self.assertEqual(harness.roots, [root])
+        for result in ("success", "command_failure", "missing_file", "invalid_file"):
+            with (
+                self.subTest(result=result),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                harness = object.__new__(NativeParityHarness)
+                harness.args = SimpleNamespace(gateway=Path("/fixture/gateway"))
+                harness.base = Path(temporary)
+                harness.gateway_config_path = harness.base / "gateway.json"
+                harness.env = {"FIXTURE_ENV": "owned"}
+                harness.sequence = 0
+                harness.interruptions = mock.Mock()
+                harness.roots = []
+                root = SimpleNamespace(base=harness.base, start=mock.Mock())
+                token = root.base / "native-enrollment.json"
+
+                def run(_name, argv, _cwd, **_options):
+                    # The real CLI's successful enrollment command writes its
+                    # JSON file and deliberately has empty stdout. Keep the
+                    # inherited Harness.command JSON decoder real in this test.
+                    stdout = "{}"
+                    if argv[1:3] == ["devices", "enrollment-token"]:
+                        if result == "command_failure":
+                            raise ProofFailure("file-output command failed")
+                        if result != "missing_file":
+                            token.write_text(
+                                '{"device_id":"file-owned-device"}'
+                                if result == "success"
+                                else "not-json"
+                            )
+                        stdout = ""
+                    return SimpleNamespace(
+                        json=lambda **_kwargs: json.loads(stdout), exit_code=0
+                    )
+
+                harness.processes = mock.Mock()
+                harness.processes.run.side_effect = run
+                harness.start_native_connector = mock.Mock(side_effect=StopAfterIntake)
+                expected = {
+                    "success": StopAfterIntake,
+                    "command_failure": ProofFailure,
+                    "missing_file": FileNotFoundError,
+                    "invalid_file": json.JSONDecodeError,
+                }[result]
+                with (
+                    mock.patch("e2e_native_parity.ParityRoot", return_value=root),
+                    self.assertRaises(expected) as observed,
+                ):
+                    harness.start_connectors()
+                if result == "success":
+                    self.assertEqual(root.device, "file-owned-device")
+                    harness.start_native_connector.assert_called_once_with(root, token)
+                else:
+                    harness.start_native_connector.assert_not_called()
+                    self.assertFalse(hasattr(root, "device"))
+                    if result == "invalid_file":
+                        self.assertEqual(observed.exception.doc, "not-json")
+                    elif result == "missing_file":
+                        self.assertEqual(observed.exception.filename, str(token))
+                self.assertEqual(harness.roots, [root])
+                root.start.assert_called_once_with()
+                self.assertEqual(harness.processes.run.call_count, 2)
+                self.assertEqual(harness.sequence, 2)
+                self.assertNotEqual(
+                    harness.processes.run.call_args_list[0].args[0],
+                    harness.processes.run.call_args_list[1].args[0],
+                )
+                _, argv, cwd = harness.processes.run.call_args.args
+                self.assertEqual(
+                    argv,
+                    [
+                        harness.args.gateway,
+                        "devices",
+                        "enrollment-token",
+                        "--config",
+                        harness.gateway_config_path,
+                        "--subject",
+                        "local-e2e-subject",
+                        "--name",
+                        "native-parity",
+                        "--output-file",
+                        token,
+                    ],
+                )
+                self.assertEqual(cwd, harness.base)
+                options = dict(harness.processes.run.call_args.kwargs)
+                self.assertEqual(options.pop("expected", 0), 0)
+                self.assertEqual(options, {"timeout": 40, "environment": harness.env})
 
     def harness(self):
         harness = object.__new__(NativeParityHarness)

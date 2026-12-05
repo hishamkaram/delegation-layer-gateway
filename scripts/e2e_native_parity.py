@@ -176,9 +176,11 @@ class NativeParityHarness(NativeConnectHarness):
         self.roots.append(root)  # Cleanup owns even partially initialized roots.
         root.start()
         token = root.base / "native-enrollment.json"
-        self.command(
-            self.args.gateway,
+        self.sequence += 1
+        self.processes.run(
+            f"native-enrollment-{self.sequence:04d}",
             [
+                self.args.gateway,
                 "devices",
                 "enrollment-token",
                 "--config",
@@ -190,6 +192,9 @@ class NativeParityHarness(NativeConnectHarness):
                 "--output-file",
                 token,
             ],
+            self.base,
+            timeout=40,
+            environment=self.env,
         )
         root.device = json.loads(token.read_text())["device_id"]
         self.start_native_connector(root, token)
