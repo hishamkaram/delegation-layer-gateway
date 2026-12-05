@@ -1,27 +1,41 @@
-name: Transport close diagnosis
+name: Concurrent package transport diagnosis
 on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  NATIVE_ACCEPTANCE_REVISION: 343dc001795ed20780a5cf630b98fc40905ddc3f
+  DELEGATE_ACCEPTANCE_REPOSITORY: ${{ github.workspace }}/.ci-native
 jobs:
-  macos-transport-diagnostic:
+  macos-concurrent-packages-diagnostic:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Checkout the original pinned Native acceptance source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: hishamkaram/delegation-layer
+          ref: ${{ env.NATIVE_ACCEPTANCE_REVISION }}
+          path: .ci-native
+          persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: .go-version
-          cache: false
-      - name: Record exact compiler and source
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install original pinned repository tools
+        run: make tools
+      - name: Record compiler source and native host
         run: |
           git rev-parse HEAD
           go version
           go env GOHOSTOS GOHOSTARCH
-      - name: Diagnose transport close cause without suppressing failures
+      - name: Observe original concurrent-package race workload once
         env:
           GOTOOLCHAIN: local
           GOWORK: off
-        run: go test -race -count=100 -cpu=1,2,4 -failfast -timeout=30m -json -run '^TestAwaitCancellationAndPrewriteDenialKeepSession$' ./internal/transport
+        run: go test -race -count=1 -timeout=30m -json ./...
