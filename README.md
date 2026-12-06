@@ -17,7 +17,7 @@ permissions fail before launch. It requires the coordinated Native
 and Gateway changes; historical acceptance below does not validate it.
 
 Connect with `delegate gateway connect`; unrestricted mode needs no workspace
-approval in unrestricted mode. Use `delegate gateway access show` to inspect the
+approval. Use `delegate gateway access show` to inspect the
 committed policy. Project aliases remain a legacy route.
 The [release assessment](docs/release-assessment.md)
 records source verification, Codex/read/error acceptance and deployed-runtime limits.
