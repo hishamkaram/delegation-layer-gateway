@@ -97,7 +97,7 @@ func connectorCapacityPresentation(reason string) (publicErrorPresentation, bool
 	case "connector_intake_closing":
 		stage, explanation = "intake", "Connector intake is closing. Wait for a current connection before explicitly retrying with the same identity."
 	case "connector_temporary_storage_unavailable":
-		stage, action, explanation = "temporary-storage", "inspect_local_storage", "The connector could not complete its temporary control-storage I/O. Inspect local storage before retrying with the same retained identity."
+		stage, action, explanation = "temporary-storage", "inspect_local_storage", "The connector could not complete its temporary control-storage I/O. Inspect local storage and keep the retained identity."
 	case "connector_reported_project_records_full":
 		stage, action, explanation = "selection", "inspect_project_budget", "The dated connector report reached its project-record budget limit. Inspect the project_budget in list_workspaces; this observation does not reserve capacity or establish current availability."
 	case "connector_reported_project_bytes_full":
@@ -116,7 +116,7 @@ func responseCapacityPresentation(reason string) (publicErrorPresentation, bool)
 	case "connector_stderr_too_large":
 		explanation = "Native stderr exceeded the connector's fixed capture bound. Inspect supported response limits; repeating the same oversized response will not resolve this refusal."
 	case "connector_reply_too_large":
-		explanation = "The encoded connector reply exceeded its fixed response bound. Inspect supported response limits before repeating this read."
+		explanation = "The encoded connector reply exceeded its fixed response bound. Inspect supported response limits and keep the retained identity."
 	case "message_too_large_unattributed":
 		component, stage, action = "", "size", "stop_and_report"
 		explanation = "A fixed message-size bound was exceeded, but the request or reply direction was not reported. Stop and report the retained identifiers; waiting for capacity will not change this bound."

@@ -35,15 +35,18 @@ func TestCapacityPresentationDoesNotInventRemoteOwnerOrRetryPermanentSize(t *tes
 
 func TestCapacityGuidanceRespectsValidatedPeerRetryabilityAndFutureReasons(t *testing.T) {
 	for _, tc := range []struct {
-		name, reason, suppliedAction, wantAction, explanation string
-		retry                                                 bool
+		name, reason, suppliedAction, wantAction, explanation, forbidden string
+		retry                                                            bool
 	}{
-		{"known nonretryable", "transport_jobs_full", "", "stop_and_report", "nonretryable", false},
-		{"same-request nonretryable", "gateway_response_budget_busy", "", "stop_and_report", "nonretryable", false},
-		{"explicit owner action", "transport_jobs_full", "inspect_peer_capacity", "inspect_peer_capacity", "nonretryable", false},
-		{"retryable control", "transport_jobs_full", "", "retry_later", "Retry later", true},
-		{"permanent size inspection", "connector_reply_too_large", "", "inspect_response_limit", "fixed response bound", false},
-		{"future reason", "future_native_pool_full", "inspect_future_capacity", "inspect_future_capacity", "does not recognize", false},
+		{"known nonretryable", "transport_jobs_full", "", "stop_and_report", "nonretryable", "", false},
+		{"same-request nonretryable", "gateway_response_budget_busy", "", "stop_and_report", "nonretryable", "", false},
+		{"explicit owner action", "transport_jobs_full", "inspect_peer_capacity", "inspect_peer_capacity", "nonretryable", "", false},
+		{"retryable control", "transport_jobs_full", "", "retry_later", "Retry later", "", true},
+		{"permanent size inspection", "connector_reply_too_large", "", "inspect_response_limit", "fixed response bound", "before repeating this read", false},
+		{"future reason", "future_native_pool_full", "inspect_future_capacity", "inspect_future_capacity", "does not recognize", "", false},
+		{"nonretryable storage inspection", "connector_temporary_storage_unavailable", "", "inspect_local_storage", "Inspect local storage", "before retrying", false},
+		{"nonretryable storage owner action", "connector_temporary_storage_unavailable", "inspect_owner_storage", "inspect_owner_storage", "Inspect local storage", "before retrying", false},
+		{"retryable storage inspection", "connector_temporary_storage_unavailable", "", "inspect_local_storage", "Inspect local storage", "before retrying", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := protocol.Failure{Code: "resource_limit", Component: "gateway", Stage: "reported-capacity", ReasonCode: tc.reason, NextAction: tc.suppliedAction, Retryable: tc.retry}
@@ -56,6 +59,9 @@ func TestCapacityGuidanceRespectsValidatedPeerRetryabilityAndFutureReasons(t *te
 			}
 			if !strings.Contains(got.Explanation, tc.explanation) {
 				t.Errorf("explanation contradicts the supplied peer facts: %q", got.Explanation)
+			}
+			if tc.forbidden != "" && strings.Contains(got.Explanation, tc.forbidden) {
+				t.Errorf("inspection guidance manufactured a repeat instruction: %q", got.Explanation)
 			}
 		})
 	}
@@ -121,14 +127,20 @@ func TestMCPCapacityRetainsDatedObservationOperationAndNeverSendsReplacement(t *
 	}
 	commands := len(f.link.commands)
 	for _, tc := range []struct {
-		peer                protocol.Failure
-		action, explanation string
+		peer                           protocol.Failure
+		action, explanation, forbidden string
 	}{
-		{protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "native-control", ReasonCode: "connector_scan_controls_full", NextAction: "retry_later", Retryable: true}, "retry_later", "scan control slots are full"},
-		{protocol.Failure{Code: "resource_limit", Component: "gateway", Stage: "transport", ReasonCode: "transport_jobs_full"}, "stop_and_report", "nonretryable"},
-		{protocol.Failure{Code: "resource_limit", Component: "native", Stage: "future-capacity", ReasonCode: "future_native_pool_full", NextAction: "inspect_future_capacity"}, "inspect_future_capacity", "does not recognize"},
+		{protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "native-control", ReasonCode: "connector_scan_controls_full", NextAction: "retry_later", Retryable: true}, "retry_later", "scan control slots are full", ""},
+		{protocol.Failure{Code: "resource_limit", Component: "gateway", Stage: "transport", ReasonCode: "transport_jobs_full"}, "stop_and_report", "nonretryable", ""},
+		{protocol.Failure{Code: "resource_limit", Component: "native", Stage: "future-capacity", ReasonCode: "future_native_pool_full", NextAction: "inspect_future_capacity"}, "inspect_future_capacity", "does not recognize", ""},
+		{protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "temporary-storage", ReasonCode: "connector_temporary_storage_unavailable"}, "inspect_local_storage", "Inspect local storage", "before retrying"},
+		{protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "temporary-storage", ReasonCode: "connector_temporary_storage_unavailable", NextAction: "inspect_owner_storage"}, "inspect_owner_storage", "Inspect local storage", "before retrying"},
+		{protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "response", ReasonCode: "connector_reply_too_large"}, "inspect_response_limit", "fixed response bound", "before repeating this read"},
 	} {
-		t.Run(tc.peer.ReasonCode, func(t *testing.T) {
+		t.Run(tc.peer.ReasonCode+"/"+tc.action, func(t *testing.T) {
+			if err := (protocol.Reply{Operation: protocol.Status, Error: &tc.peer}).ValidateVersion(protocol.WireVersion3); err != nil {
+				t.Fatal("SDK peer fixture is outside the supported contract", err)
+			}
 			f.link.reserveError = &gateway.RemoteError{Failure: tc.peer}
 			result := decodeResult[Operation](t, f.call(t, session, "get_task_status", input))
 			if result.Error == nil || result.Data != nil {
@@ -136,7 +148,7 @@ func TestMCPCapacityRetainsDatedObservationOperationAndNeverSendsReplacement(t *
 			}
 			failure := result.Error
 			assertCapacityPeerFields(t, *failure, tc.peer, tc.action)
-			if failure.OperationID != p.Data.OperationID || !strings.Contains(failure.Explanation, tc.explanation) {
+			if failure.OperationID != p.Data.OperationID || !strings.Contains(failure.Explanation, tc.explanation) || tc.forbidden != "" && strings.Contains(failure.Explanation, tc.forbidden) {
 				t.Fatalf("SDK guidance changed owner truth or operation identity: %+v", failure)
 			}
 			assertCapacityStaleSnapshot(t, failure.LastObservation, *p.Data)
