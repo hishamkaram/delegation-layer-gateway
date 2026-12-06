@@ -31,10 +31,6 @@ const (
 	protectedTraffic
 )
 
-func hasCountCapacity(total, ordinary int, class trafficClass) bool {
-	return total < QueueFrames && (class == protectedTraffic || ordinary < QueueFrames-ProtectedFrames)
-}
-
 // Only fully validated bounded cancellation/fence controls receive headroom.
 // There is no peer-supplied priority flag; replies inherit their request class.
 func commandClass(command protocol.Command) (trafficClass, error) {
@@ -192,7 +188,7 @@ type budget struct {
 	receiving  int
 }
 
-func (b *budget) acquire(s *session, n int, class trafficClass) bool {
+func (b *budget) acquire(s *session, n int, class trafficClass) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	deviceLimit, globalLimit := DeviceQueueBytes, GlobalQueueBytesV3
@@ -207,17 +203,26 @@ func (b *budget) acquire(s *session, n int, class trafficClass) bool {
 		legacyLimit -= ProtectedGlobalBytes
 	}
 	if class == protectedTraffic && n > MaxProtectedFrameBytes {
-		return false
+		return protocol.ErrTooLarge
 	}
-	if n < 0 || n > deviceLimit-s.bytes || n > globalLimit-b.used || legacy && n > legacyLimit-b.legacyUsed {
-		return false
+	if n < 0 {
+		return capacity("")
+	}
+	if n > deviceLimit-s.bytes {
+		return capacity("transport_device_bytes_full")
+	}
+	if n > globalLimit-b.used {
+		return capacity("transport_global_bytes_full")
+	}
+	if legacy && n > legacyLimit-b.legacyUsed {
+		return capacity("transport_legacy_bytes_full")
 	}
 	b.used += n
 	s.bytes += n
 	if legacy {
 		b.legacyUsed += n
 	}
-	return true
+	return nil
 }
 
 func (b *budget) release(s *session, n int) {

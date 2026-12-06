@@ -15,6 +15,12 @@ func failure(op protocol.Operation, code string) protocol.Reply {
 }
 
 func failed(op protocol.Operation, err error) protocol.Reply {
+	if errors.Is(err, ErrCapacity) {
+		if detail := capacityFailure(err); detail != nil {
+			return protocol.Reply{Operation: op, Error: detail}
+		}
+		return failure(op, "evidence_invalid")
+	}
 	code := "evidence_invalid"
 	switch {
 	case errors.Is(err, errAccessDenied):
@@ -25,8 +31,6 @@ func failed(op protocol.Operation, err error) protocol.Reply {
 		code = "incompatible_delegate"
 	case errors.Is(err, errNativeArguments):
 		return protocol.Reply{Operation: op, Error: &protocol.Failure{Code: "invalid_request", Stage: "validate-request"}}
-	case errors.Is(err, ErrCapacity):
-		code = "resource_limit"
 	case errors.Is(err, ErrPending):
 		code = "pending"
 	case errors.Is(err, ErrConflict):
@@ -39,14 +43,21 @@ func failed(op protocol.Operation, err error) protocol.Reply {
 	return failure(op, code)
 }
 
+func failedClaim(op protocol.Operation, err error) protocol.Reply {
+	if errors.Is(err, ErrCapacity) {
+		return failed(op, err)
+	}
+	return failure(op, "expired")
+}
+
 func bodyReply(op protocol.Operation, value any) protocol.Reply {
 	return bodyReplyVersion(op, value, protocol.WireVersion2)
 }
 
 func bodyReplyVersion(op protocol.Operation, value any, version int) protocol.Reply {
 	data, err := protocol.EncodeReplyBody(value, version, op)
-	if errors.Is(err, protocol.ErrTooLarge) {
-		return failed(op, ErrCapacity)
+	if errors.Is(soleCapacityCause(err), protocol.ErrTooLarge) {
+		return failed(op, capacity("connector_reply_too_large"))
 	}
 	if err != nil {
 		return failed(op, ErrEvidence)
@@ -70,6 +81,9 @@ type acceptance struct {
 }
 
 func (a *Adapter) execute(ctx context.Context, command protocol.Command, accepted acceptance) (reply protocol.Reply) {
+	if accepted.wireVersion == 0 && a.NativeParity() {
+		accepted.wireVersion = protocol.WireVersion3
+	}
 	routeVersion := 0
 	defer func() {
 		reply = projectControlReply(reply, accepted.wireVersion, command.Operation, routeVersion)
@@ -87,7 +101,7 @@ func (a *Adapter) execute(ctx context.Context, command protocol.Command, accepte
 	if accepted.claim != nil {
 		if claimErr := accepted.claim(ctx); claimErr != nil {
 			held.release()
-			return failure(command.Operation, "expired")
+			return failedClaim(command.Operation, claimErr)
 		}
 	}
 	cfg := a.snapshot()

@@ -425,6 +425,58 @@ size while idle. Growth accounts for both old and new buffers until copying
 finishes. Capacity failure may close a connection; it never proves absence,
 closure or permission to replay a possibly sent Native request.
 
+### Capacity refusal meaning
+
+`resource_limit` remains the compatible error code. Qualified v3 failures name
+the owning `component`, the failed `stage`, and a closed `reason_code` observed
+at the denial site. A reason identifies a failed check; it does not assert that
+every other pool was available. Limits and acquisition/release policy are
+unchanged.
+
+The [capacity presentation catalog](../internal/mcpadapter/capacity_presentation.go)
+maintains the fixed explanation and default action for each recognized reason.
+The owning denial site supplies the reason; this catalog does not infer a cause.
+
+| Failure | Meaning and action |
+| --- | --- |
+| Gateway routing occupancy | A routing permit or whole-payload scan slot is occupied. Follow `retry_later` with the same retained identity. |
+| Gateway transport occupancy | A connection slot, transport job/correlation, queued/receive-byte budget or write queue refused work. Follow the supplied same-identity action. |
+| Connector occupancy or closing intake | A local control/scan/admission/resolution slot or intake lane refused the control, or intake is closing. Closing is reported separately from a full queue. |
+| Fixed request, reply or capture size | The current message exceeded a fixed bound. This is nonretryable as transient occupancy; inspect the applicable size limit rather than waiting for a slot. |
+| Connector temporary storage | The local temporary-storage operation failed. Follow `inspect_local_storage`; the reason does not assert disk pressure or permissions. |
+| Connector-reported project budget | A dated connector report has reached its pin-record or encoded-byte limit. Follow `inspect_project_budget` by reading the dated `project_budget` from `list_workspaces`; this is not a current reservation or a task-admission fact. |
+| Unattributed capacity | The source did not supply the precise condition. Preserve its retryability and action; do not infer a pool, OS memory pressure or a retry delay. |
+
+The current MCP projection uses `capacity_unattributed` for an unqualified
+capacity refusal and leaves an unreported remote component absent. Older
+Gateways can retain the generic `capacity_unavailable` presentation. Missing
+legacy metadata is not evidence that Gateway routing, transport or the device
+caused the failure. V1/v2 keep their existing metadata and operation-specific
+stage projection; v3 carries the qualified fields. Valid supplied future reason
+fields are preserved without inventing their meaning.
+
+A supplied reason that this version does not recognize is described as
+unrecognized, rather than absent. Known reason text cannot add retry advice to a
+supplied nonretryable failure; an explicit peer next action remains authoritative.
+
+Permanent unqualified size failure never receives `retry_later`. Existing
+serialized-response-budget and operation-list paging actions retain their
+specific meanings. No owner supplies a trustworthy wait duration here, so no
+retry-after value is synthesized. The HTTP rate limiter's separate advice does
+not establish a tool-capacity retry delay.
+
+Independent joined cleanup, storage or context faults do not acquire a clean
+capacity reason. The existing strict single-cause classification remains in
+force. Error text and explanations are fixed; no raw causes, paths, counts,
+device IDs or OS-pressure claims are exposed as diagnostic detail.
+
+A failed refresh keeps its operation identity and independently authorized
+dated `last_observation`. Its stale flag and age remain unchanged. The error's
+`next_action` governs the failed control; an action inside the old observation
+does not replace it. A later successful read or closing applications does not
+identify the earlier cause. No capacity error creates a replacement task or
+establishes execution failure, publication or canonical closure.
+
 The MCP SDK emits both structured JSON and text. Its HTML escaping can expand
 each copy: one valid near-4-MiB projection produced 46,392,610 serialized bytes.
 The response budget is independent of WSS queue/ingress limits. It includes a

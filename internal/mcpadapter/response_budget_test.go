@@ -224,7 +224,7 @@ func TestResponseLeaseSurvivesActualHTTPWriteAndCancellationUntilSDKJoin(t *test
 
 func assertResponseCapacityFailure(t *testing.T, r Envelope[Operation], operation string) {
 	t.Helper()
-	if r.Data != nil || r.Error == nil || r.Error.Code != "resource_limit" || r.Error.Component != "gateway" || r.Error.Stage != "response" || r.Error.OperationID != operation || r.Error.LastObservation != nil {
+	if r.Data != nil || r.Error == nil || r.Error.Code != "resource_limit" || r.Error.Component != "gateway" || r.Error.Stage != "response" || r.Error.ReasonCode != "gateway_response_budget_busy" || !r.Error.Retryable || r.Error.NextAction != "retry_same_request" || r.Error.OperationID != operation || r.Error.LastObservation != nil {
 		t.Fatalf("capacity refusal lost identity or invented Native failure: %+v", r)
 	}
 }

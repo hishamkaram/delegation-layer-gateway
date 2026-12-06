@@ -404,15 +404,15 @@ func TestGlobalBudgetHasOneAccountingOwner(t *testing.T) {
 	for i := range sessions {
 		sessions[i] = &session{}
 		for range DeviceQueueBytes / MaxProtectedFrameBytes {
-			if !shared.acquire(sessions[i], MaxProtectedFrameBytes, protectedTraffic) {
+			if shared.acquire(sessions[i], MaxProtectedFrameBytes, protectedTraffic) != nil {
 				t.Fatal("expected configured total capacity")
 			}
 		}
 	}
-	if shared.acquire(&session{}, 1, protectedTraffic) {
+	if shared.acquire(&session{}, 1, protectedTraffic) == nil {
 		t.Fatal("aggregate 8MiB bound exceeded")
 	}
-	if shared.acquire(sessions[0], 1, protectedTraffic) {
+	if shared.acquire(sessions[0], 1, protectedTraffic) == nil {
 		t.Fatal("device 1MiB bound exceeded")
 	}
 	for _, s := range sessions {

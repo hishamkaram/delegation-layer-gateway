@@ -214,8 +214,15 @@ func (s *Service) attach(ctx context.Context, p peer) error {
 	}
 }
 
-func (s *Service) refuse(ctx context.Context, incoming control) error {
-	if rejectErr := incoming.Reject(ctx, protocol.Failure{Code: "resource_limit", Retryable: true}); rejectErr != nil {
+func (s *Service) refuse(ctx context.Context, incoming control, command protocol.Command, cause error) error {
+	reply := failed(command.Operation, cause)
+	if reply.Error != nil && reply.Error.Code == "resource_limit" {
+		reply.Error.Stage = "intake"
+	}
+	// Intake has not decoded a historical task route. Keep the existing
+	// operation-specific pre-route legacy projection for this rejection too.
+	reply = projectControlReply(reply, incoming.Frame().Version, command.Operation, 0)
+	if rejectErr := incoming.Reject(ctx, *reply.Error); rejectErr != nil {
 		s.recordError("rejection_unavailable")
 		s.requireReconcile()
 		if discardErr := incoming.Discard(); discardErr != nil {
@@ -243,7 +250,7 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	}
 	held, acquireErr := s.adapter.limits.acquire(command.Operation)
 	if acquireErr != nil {
-		return s.refuse(ctx, incoming)
+		return s.refuse(ctx, incoming, command, acquireErr)
 	}
 	frame.Payload = nil
 	j := &job{call: incoming.ControlCall(), control: incoming, frame: frame, command: command, generation: s.adapter.Generation(), connection: attached, held: held}
@@ -251,24 +258,27 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	if command.Operation == protocol.Cancel || command.Operation == protocol.FenceAbsent {
 		lane = s.urgent
 	}
-	if !s.enqueue(j, lane) {
+	if enqueueErr := s.enqueue(j, lane); enqueueErr != nil {
 		held.release()
-		return s.refuse(ctx, incoming)
+		return s.refuse(ctx, incoming, command, enqueueErr)
 	}
 	return nil
 }
 
-func (s *Service) enqueue(j *job, lane chan<- *job) bool {
+func (s *Service) enqueue(j *job, lane chan<- *job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return false
+		return capacity("connector_intake_closing")
 	}
 	select {
 	case lane <- j:
-		return true
+		return nil
 	default:
-		return false
+		if lane == s.urgent {
+			return capacity("connector_protected_intake_queue_full")
+		}
+		return capacity("connector_ordinary_intake_queue_full")
 	}
 }
 

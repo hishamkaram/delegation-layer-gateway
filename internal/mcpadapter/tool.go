@@ -368,11 +368,18 @@ func classify(err error) *ToolError {
 		return &ToolError{Code: "invalid_request"}
 	}
 	if errors.Is(cause, protocol.ErrTooLarge) {
-		return &ToolError{Code: "resource_limit", Retryable: false}
+		return &ToolError{Code: "resource_limit", Stage: "size", ReasonCode: "message_too_large_unattributed", Retryable: false, NextAction: "stop_and_report"}
 	}
 	var failure *domain.Error
 	if errors.As(cause, &failure) && failure != nil {
-		return &ToolError{Code: string(failure.Code), Retryable: failure.Code == domain.Pending || failure.Code == domain.ResourceLimit}
+		value := &ToolError{Code: string(failure.Code), Retryable: failure.Code == domain.Pending || failure.Code == domain.ResourceLimit}
+		if failure.Code == domain.ResourceLimit {
+			value.Component = "gateway"
+			if reason := failure.RoutingCapacityReason(); reason != "" {
+				value.Stage, value.ReasonCode, value.NextAction = "routing", reason, "retry_later"
+			}
+		}
+		return value
 	}
 	var remote *gateway.RemoteError
 	if errors.As(cause, &remote) && remote != nil && remote.Failure.Validate() == nil {

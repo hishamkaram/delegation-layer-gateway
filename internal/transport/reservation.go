@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
@@ -82,15 +83,18 @@ func (s *session) reserve(ctx context.Context, frame protocol.Frame) (*Reservati
 	if err != nil {
 		return nil, err
 	}
-	if !s.jobCapacity(binding.class) || !s.correlationCapacity(binding.class) {
-		return nil, fail(ErrCapacity, nil)
+	if err := s.jobCapacity(binding.class); err != nil {
+		return nil, err
+	}
+	if err := s.correlationCapacity(binding.class); err != nil {
+		return nil, err
 	}
 	var wireFrame protocol.Frame
 	if decodeErr := json.Unmarshal(encoded, &wireFrame); decodeErr != nil {
 		return nil, fail(ErrProtocol, decodeErr)
 	}
-	if !s.budget.acquire(s, len(encoded), binding.class) {
-		return nil, fail(ErrCapacity, nil)
+	if err := s.budget.acquire(s, len(encoded), binding.class); err != nil {
+		return nil, err
 	}
 	metadata := Metadata{ProcessBoot: s.processBoot, Call: controlCall(wireFrame, binding.operation), Credential: s.ref, Connection: s.generation, RequestID: id, OperationID: frame.OperationID, EncodedFrameBytes: len(encoded)}
 	job := &writeJob{class: binding.class, data: encoded, metadata: metadata, deadline: s.now().Add(time.Duration(frame.TTLMillis) * time.Millisecond), done: make(chan struct{})}
@@ -102,6 +106,9 @@ func (s *session) reserve(ctx context.Context, frame protocol.Frame) (*Reservati
 
 func encodeReservedFrame(frame protocol.Frame, version int, class trafficClass) ([]byte, error) {
 	encoded, err := protocol.EncodeFrameVersion(frame, version)
+	if errors.Is(err, protocol.ErrTooLarge) {
+		return nil, protocol.ErrTooLarge
+	}
 	if err != nil {
 		return nil, fail(ErrProtocol, err)
 	}
@@ -166,7 +173,7 @@ func (r *Reservation) Publish(ctx context.Context, guard SendGuard) error {
 		return nil
 	default:
 		s.mu.Unlock()
-		return s.finishUnsent(ctx, r.job, fail(ErrCapacity, nil))
+		return s.finishUnsent(ctx, r.job, capacity("transport_write_queue_full"))
 	}
 }
 
@@ -280,8 +287,8 @@ func (s *session) response(ctx context.Context, frame protocol.Frame, size int) 
 		s.finishPendingLocked(r, protocol.Frame{}, nil)
 		return nil
 	}
-	if !s.budget.acquire(s, size, r.binding.class) {
-		s.finishPendingLocked(r, protocol.Frame{}, fail(ErrCapacity, nil))
+	if err := s.budget.acquire(s, size, r.binding.class); err != nil {
+		s.finishPendingLocked(r, protocol.Frame{}, err)
 		return nil
 	}
 	r.responseBytes = size

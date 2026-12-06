@@ -496,7 +496,10 @@ const (
 
 // Error has only public, bounded classification fields. Storage errors stay wrapped
 // separately at the I/O boundary and must never be serialized as public messages.
-type Error struct{ Code ErrorCode }
+type Error struct {
+	Code           ErrorCode
+	capacityReason string
+}
 
 func (e *Error) Error() string    { return string(e.Code) }
 func Reject(code ErrorCode) error { return &Error{Code: code} }

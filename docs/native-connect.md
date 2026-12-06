@@ -399,6 +399,20 @@ For cloud login and refresh configuration, use the [week-long connection guide](
 
 ## Operate and recover
 
+For `resource_limit`, read the inner `component`, `stage`, `reason_code`,
+`retryable` and `next_action`, preserving the same operation/request identity.
+The paired candidate distinguishes occupied control capacity, fixed size bounds
+and connector temporary storage. Follow the supplied action; do not replace a
+possibly sent task or treat a failed status read as provider failure. Preserve
+the age and stale flag of any `last_observation` separately.
+
+`capacity_unattributed`, or the older `capacity_unavailable` presentation, does
+not identify a pool or device memory pressure. A later successful read or
+closing applications is not a diagnosis of the earlier failure. No retry delay
+is implied. See [capacity refusal meaning](contracts.md#capacity-refusal-meaning).
+When recording cloud acceptance, name the actual calling application separately
+from the provider whose events appear in its task log.
+
 On `collect_result`, nonretryable `result_unavailable` means Native has rejected
 publication for that task. There are no accepted result bytes to read. Preserve
 the operation and task IDs; inspect Native's public status/collection guidance

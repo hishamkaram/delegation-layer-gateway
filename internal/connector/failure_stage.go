@@ -7,7 +7,7 @@ import "github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 // Native error codes must never acquire a different meaning on legacy readers.
 func projectControlReply(reply protocol.Reply, version int, operation protocol.Operation, routeVersion int) protocol.Reply {
 	if reply.Error == nil && version != protocol.WireVersion3 {
-		return legacySuccessReply(reply)
+		reply = legacySuccessReply(reply)
 	}
 	if reply.Error != nil && version != protocol.WireVersion3 {
 		copy := *reply.Error

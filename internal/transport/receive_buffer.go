@@ -48,7 +48,7 @@ func (b *receiveBuffer) grow() error {
 	// The old allocation remains owned during copy. Charge the full new
 	// capacity before allocation, then release the old allocation's ownership.
 	if !b.budget.acquireReceive(next) {
-		return fail(ErrCapacity, nil)
+		return capacity("transport_receive_bytes_full")
 	}
 	data := make([]byte, len(b.data), next)
 	copy(data, b.data)
@@ -85,7 +85,7 @@ func (b *receiveBuffer) read(reader io.Reader) error {
 
 func (b *receiveBuffer) checkEOF(reader io.Reader) error {
 	if !b.budget.acquireReceive(1) {
-		return fail(ErrCapacity, nil)
+		return capacity("transport_receive_bytes_full")
 	}
 	defer b.budget.releaseReceive(1)
 	extra := make([]byte, 1)

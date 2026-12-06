@@ -120,6 +120,9 @@ func chargeToolResult[Out any](ctx context.Context, schema *jsonschema.Resolved,
 		return result
 	}
 	failure := &ToolError{Code: "resource_limit", Component: "gateway", Stage: "response", Retryable: true, NextAction: "retry_same_request"}
+	if errors.Is(err, errResponseCapacity) {
+		failure.ReasonCode = "gateway_response_budget_busy"
+	}
 	if fallback != nil {
 		failure.OperationID = fallback.OperationID
 		failure.RequestID = fallback.RequestID

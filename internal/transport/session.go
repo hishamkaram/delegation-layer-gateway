@@ -69,17 +69,17 @@ type writeJob struct {
 	reservation  *Reservation
 }
 
-func (s *session) jobCapacity(class trafficClass) bool {
+func (s *session) jobCapacity(class trafficClass) error {
 	ordinary := 0
 	for job := range s.jobs {
 		if job.class == ordinaryTraffic {
 			ordinary++
 		}
 	}
-	return hasCountCapacity(len(s.jobs), ordinary, class)
+	return checkCountCapacity(len(s.jobs), ordinary, class, "transport_jobs_full", "transport_ordinary_jobs_full")
 }
 
-func (s *session) correlationCapacity(class trafficClass) bool {
+func (s *session) correlationCapacity(class trafficClass) error {
 	total, ordinary := 0, 0
 	for _, r := range s.pending {
 		total++
@@ -95,7 +95,7 @@ func (s *session) correlationCapacity(class trafficClass) bool {
 			}
 		}
 	}
-	return hasCountCapacity(total, ordinary, class)
+	return checkCountCapacity(total, ordinary, class, "transport_correlations_full", "transport_ordinary_correlations_full")
 }
 
 func newSession(ctx context.Context, config Settings, now func() time.Time, b *budget, incoming chan *Received) *session {

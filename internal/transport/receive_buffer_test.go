@@ -129,28 +129,28 @@ func TestVersionedQueueBudgetPreservesLegacySubquotaAndProtectedHeadroom(t *test
 		s := &session{wireVersion: protocol.WireVersion2}
 		legacy = append(legacy, s)
 		size := min(remaining, DeviceQueueBytes-ProtectedDeviceBytes)
-		if !b.acquire(s, size, ordinaryTraffic) {
+		if b.acquire(s, size, ordinaryTraffic) != nil {
 			t.Fatal("legacy ordinary quota unavailable")
 		}
 		remaining -= size
 	}
 
-	if b.acquire(&session{wireVersion: protocol.WireVersion2}, 1, ordinaryTraffic) {
+	if b.acquire(&session{wireVersion: protocol.WireVersion2}, 1, ordinaryTraffic) == nil {
 		t.Fatal("legacy aggregate quota silently grew")
 	}
 	modern := &session{wireVersion: protocol.WireVersion3}
-	if !b.acquire(modern, DeviceQueueBytesV3-ProtectedDeviceBytes, ordinaryTraffic) {
+	if b.acquire(modern, DeviceQueueBytesV3-ProtectedDeviceBytes, ordinaryTraffic) != nil {
 		t.Fatal("v3 retained queue quota unavailable")
 	}
-	if b.acquire(modern, 1, ordinaryTraffic) {
+	if b.acquire(modern, 1, ordinaryTraffic) == nil {
 		t.Fatal("v3 ordinary bytes consumed protected reserve")
 	}
 	for range ProtectedDeviceBytes / MaxProtectedFrameBytes {
-		if !b.acquire(modern, MaxProtectedFrameBytes, protectedTraffic) {
+		if b.acquire(modern, MaxProtectedFrameBytes, protectedTraffic) != nil {
 			t.Fatal("v3 protected reserve unavailable")
 		}
 	}
-	if b.acquire(modern, 1, protectedTraffic) {
+	if b.acquire(modern, 1, protectedTraffic) == nil {
 		t.Fatal("v3 device cap exceeded")
 	}
 	for _, s := range legacy {

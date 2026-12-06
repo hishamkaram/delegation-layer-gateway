@@ -81,7 +81,7 @@ func (h *Server) add(certificate *x509.Certificate, ref domain.CredentialRef, cr
 		return nil, fail(ErrConflict, nil)
 	}
 	if len(h.sessions) >= MaxDevices {
-		return nil, fail(ErrCapacity, nil)
+		return nil, capacity("transport_connections_full")
 	}
 	s := newSession(h.ctx, h.config.Settings, h.now, &h.budget, h.incoming)
 	s.routing = h.config.Routing

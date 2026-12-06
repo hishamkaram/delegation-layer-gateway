@@ -106,8 +106,17 @@ func resolved(value domain.ProjectResolution) Resolution {
 }
 
 func selectWorkspace(report *protocol.CapabilityReportV2, id string) (domain.WorkspaceBinding, error) {
-	if report.ProjectBudget != nil && (report.ProjectBudget.Used == report.ProjectBudget.Limit || report.ProjectBudget.BytesUsed == report.ProjectBudget.ByteLimit) {
-		return domain.WorkspaceBinding{}, domain.Reject(domain.ResourceLimit)
+	if budget := report.ProjectBudget; budget != nil {
+		reason := ""
+		switch {
+		case budget.Used == budget.Limit:
+			reason = "connector_reported_project_records_full"
+		case budget.BytesUsed == budget.ByteLimit:
+			reason = "connector_reported_project_bytes_full"
+		}
+		if reason != "" {
+			return domain.WorkspaceBinding{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "resource_limit", Component: "connector", Stage: "selection", ReasonCode: reason, Retryable: true, NextAction: "inspect_project_budget"}}
+		}
 	}
 	for _, workspace := range report.Workspaces {
 		if workspace.ID == id {

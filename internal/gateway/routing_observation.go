@@ -88,13 +88,15 @@ func SoleError(err error) error {
 	// errors.Join with one non-nil cause is transparent; two causes retain
 	// operational uncertainty even if one is a policy or capacity rejection.
 	for {
+		if _, customAs := err.(interface{ As(any) bool }); customAs {
+			return nil
+		}
 		joined, ok := err.(interface{ Unwrap() []error })
 		if !ok {
 			// Ordinary wrappers and custom As implementations cannot establish
 			// that a policy error is the only operational meaning of a failure.
 			_, wrapped := err.(interface{ Unwrap() error })
-			_, customAs := err.(interface{ As(any) bool })
-			if wrapped || customAs {
+			if wrapped {
 				return nil
 			}
 			return err

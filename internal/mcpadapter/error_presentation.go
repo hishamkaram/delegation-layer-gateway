@@ -13,6 +13,9 @@ func presentPublicError(original *ToolError, tool string) *ToolError {
 	}
 	value := *original
 	details, known := controlErrorPresentation(value.Code)
+	if value.Code == "resource_limit" {
+		details, known = capacityErrorPresentation(value), true
+	}
 	if !known {
 		details, known = requestErrorPresentation(value.Code)
 	}
@@ -73,8 +76,6 @@ func requestErrorPresentation(code string) (publicErrorPresentation, bool) {
 		return publicErrorPresentation{component: "gateway", stage: "identity", reason: "current_state_conflict", action: "inspect_existing_identity", explanation: "The request conflicts with retained identity or current context. Inspect the same identity and current context before changing input."}, true
 	case "expired":
 		return publicErrorPresentation{component: "gateway", stage: "preparation", reason: "preparation_expired", action: "inspect_existing_operation", explanation: "The preparation expired. Inspect its retained operation before deciding whether new work is needed."}, true
-	case "resource_limit":
-		return publicErrorPresentation{component: "gateway", stage: "capacity", reason: "capacity_unavailable", action: "retry_later", explanation: "The requested resource capacity is unavailable. Keep the same identity and retry only through the supplied next action."}, true
 	case "evidence_invalid", "protocol_error":
 		return publicErrorPresentation{component: "gateway", stage: "validation", reason: "reply_not_verified", action: "stop_and_report", explanation: "Gateway could not verify the reply. Stop and report the retained identifiers; do not infer task admission or closure."}, true
 	case "migration_required", "configuration_invalid":

@@ -35,6 +35,8 @@ Read source before claims. Use focused meaningful checks during editing and
 [the quality floor](agents/_data/code-quality-floor.md) for final verification.
 Do not weaken assertions, lint or types. Tests protect observable invariants
 with independent expected results; storage/recovery boundaries need real stores.
+New or changed public failures require the [public error contract](agents/_data/maintainability-contract.md#public-error-contract),
+an affected owner/consumer regression and reconciled error guidance before PR gates pass.
 Every owned goroutine/process has cleanup and a join; timeout or socket closure
 never proves task closure. See [go-concurrency](skills/go-concurrency/SKILL.md).
 

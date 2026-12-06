@@ -83,22 +83,22 @@ func abandonOrdinary(t *testing.T, f *fixture, client *Client) bool {
 func TestByteHeadroomPreservesTotalBounds(t *testing.T) {
 	var b budget
 	s := &session{}
-	if !b.acquire(s, DeviceQueueBytes-ProtectedDeviceBytes, ordinaryTraffic) {
+	if b.acquire(s, DeviceQueueBytes-ProtectedDeviceBytes, ordinaryTraffic) != nil {
 		t.Fatal("ordinary device limit unavailable")
 	}
-	if b.acquire(s, 1, ordinaryTraffic) {
+	if b.acquire(s, 1, ordinaryTraffic) == nil {
 		t.Fatal("ordinary acquired protected device headroom")
 	}
 	for range ProtectedDeviceBytes / MaxProtectedFrameBytes {
-		if !b.acquire(s, MaxProtectedFrameBytes, protectedTraffic) {
+		if b.acquire(s, MaxProtectedFrameBytes, protectedTraffic) != nil {
 			t.Fatal("protected device headroom unavailable")
 		}
 	}
-	if b.acquire(s, 1, protectedTraffic) {
+	if b.acquire(s, 1, protectedTraffic) == nil {
 		t.Fatal("total device limit exceeded")
 	}
 	b.release(s, DeviceQueueBytes)
-	if b.acquire(s, MaxProtectedFrameBytes+1, protectedTraffic) {
+	if b.acquire(s, MaxProtectedFrameBytes+1, protectedTraffic) == nil {
 		t.Fatal("oversized protected frame acquired bytes")
 	}
 	var sessions []*session
@@ -106,21 +106,21 @@ func TestByteHeadroomPreservesTotalBounds(t *testing.T) {
 		current := &session{}
 		sessions = append(sessions, current)
 		size := min(remaining, DeviceQueueBytes-ProtectedDeviceBytes)
-		if !b.acquire(current, size, ordinaryTraffic) {
+		if b.acquire(current, size, ordinaryTraffic) != nil {
 			t.Fatal("ordinary global limit unavailable")
 		}
 		remaining -= size
 	}
-	if b.acquire(&session{}, 1, ordinaryTraffic) {
+	if b.acquire(&session{}, 1, ordinaryTraffic) == nil {
 		t.Fatal("ordinary acquired protected global headroom")
 	}
 	protected := &session{}
 	for range ProtectedGlobalBytes / MaxProtectedFrameBytes {
-		if !b.acquire(protected, MaxProtectedFrameBytes, protectedTraffic) {
+		if b.acquire(protected, MaxProtectedFrameBytes, protectedTraffic) != nil {
 			t.Fatal("protected global headroom unavailable")
 		}
 	}
-	if b.acquire(&session{}, 1, protectedTraffic) {
+	if b.acquire(&session{}, 1, protectedTraffic) == nil {
 		t.Fatal("total global limit exceeded")
 	}
 	for _, current := range sessions {
