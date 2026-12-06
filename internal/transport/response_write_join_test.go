@@ -214,7 +214,7 @@ func TestAwaitCompletedCapacityErrorMustJoinOriginalWrite(t *testing.T) {
 		pressure := DeviceQueueBytes - ProtectedDeviceBytes - s.bytes
 		acquired := s.budget.acquire(s, pressure, ordinaryTraffic)
 		s.mu.Unlock()
-		if !acquired {
+		if acquired != nil {
 			t.Fatal("could not reserve response capacity pressure")
 		}
 		var once sync.Once

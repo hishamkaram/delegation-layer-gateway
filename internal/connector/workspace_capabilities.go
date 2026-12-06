@@ -56,6 +56,16 @@ func (a *Adapter) ProbeWorkspaces(ctx context.Context) error {
 }
 
 func (a *Adapter) CapabilitiesV2(ctx context.Context) (protocol.CapabilityReportV2, error) {
+	return a.workspaceCapabilities(ctx, false)
+}
+
+func (a *Adapter) NativeParity() bool { return a.snapshot().NativeParity }
+
+func (a *Adapter) CapabilitiesV3(ctx context.Context) (protocol.CapabilityReportV2, error) {
+	return a.workspaceCapabilities(ctx, true)
+}
+
+func (a *Adapter) workspaceCapabilities(ctx context.Context, access bool) (protocol.CapabilityReportV2, error) {
 	cfg := a.snapshot()
 	if cfg.ProjectStore == nil {
 		return protocol.CapabilityReportV2{}, ErrConfiguration
@@ -67,6 +77,13 @@ func (a *Adapter) CapabilitiesV2(ctx context.Context) (protocol.CapabilityReport
 	a.mu.RLock()
 	report := protocol.CapabilityReportV2{ObservedAt: a.rootObserved, Root: a.root, ProjectBudget: &state.ProjectBudget}
 	a.mu.RUnlock()
+	if access {
+		policy := state.Access
+		if policy.Validate() != nil {
+			return protocol.CapabilityReportV2{}, ErrEvidence
+		}
+		report.Access = &policy
+	}
 	if report.ObservedAt.IsZero() {
 		report.ObservedAt = a.now()
 	}

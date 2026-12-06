@@ -18,7 +18,7 @@ func (r request) receipt(response cliResponse) error {
 	}
 	c := response.Connector
 	// Hash controls attest the project through the canonical receipt below.
-	if (r.task.Route.Version != 1 || c.ProjectToken != "") && !r.matchesProjectToken(c.ProjectToken) {
+	if (!r.task.Route.OperationOwned() || c.ProjectToken != "") && !r.matchesProjectToken(c.ProjectToken) {
 		return ErrEvidence
 	}
 	if c.Receipt == nil {
@@ -44,6 +44,12 @@ func (r request) receiptIntent(receipt *cliReceipt) error {
 		if r.admission.Native.Version == 0 && receipt.ExecutionOptions != admissionOptions(*r.admission) {
 			return ErrEvidence
 		}
+		if r.admission.Native.Version == 2 {
+			intent := receipt.ExecutionOptions.PermissionIntent
+			if intent == nil || intent.Policy != r.admission.Native.DefaultPolicy || intent.Requested != r.admission.Native.Permission || receipt.ExecutionOptions.Interactive != r.admission.Native.Interactive {
+				return ErrEvidence
+			}
+		}
 	}
 	if r.continuation != nil && r.continuation.BriefPresent && receipt.BriefSHA256 != briefHash(r.continuation.Brief) {
 		return ErrEvidence
@@ -55,7 +61,7 @@ func (r request) receiptBinding(receipt *cliReceipt) bool {
 	if receipt.RootToken != r.project.RootToken || !r.matchesProjectToken(receipt.ProjectToken) || receipt.TaskID != r.task.TaskID || receipt.Origin != r.task.Origin {
 		return false
 	}
-	if !r.matchesWorkspace(receipt.WorkspaceConstraint) {
+	if !r.matchesWorkspace(receipt.WorkspaceConstraint) || !r.matchesDeviceConstraint(receipt.DevicePath) {
 		return false
 	}
 	if r.task.SpecSHA256 != "" && receipt.SpecSHA256 != r.task.SpecSHA256 {
@@ -92,6 +98,12 @@ func (r request) translate(response cliResponse) protocol.Reply {
 	}
 	c := response.Connector
 	observation := protocol.TaskObservation{Task: r.task, Resolution: c.Resolution, Admission: response.Admission, Liveness: response.Liveness, Publication: response.Publication, ExecutionClosure: c.ExecutionClosure, ExecutionClosurePending: c.ExecutionClosurePending}
+	if r.config.NativeParity && r.command.Operation == protocol.Status {
+		if response.TaskObservation == nil {
+			return failed(r.command.Operation, ErrEvidence)
+		}
+		observation.Facts = response.TaskObservation
+	}
 	if c.Receipt != nil {
 		observation.Task.SpecSHA256 = c.Receipt.SpecSHA256
 		observation.BriefSHA256 = c.Receipt.BriefSHA256
@@ -109,7 +121,11 @@ func (r request) translate(response cliResponse) protocol.Reply {
 	if observation.Validate() != nil {
 		return failed(r.command.Operation, ErrEvidence)
 	}
-	return bodyReply(r.command.Operation, observation)
+	version := protocol.WireVersion2
+	if r.config.NativeParity {
+		version = protocol.WireVersion3
+	}
+	return bodyReplyVersion(r.command.Operation, observation, version)
 }
 
 func (r request) outcome(response cliResponse, observation *protocol.TaskObservation) error {
@@ -204,7 +220,7 @@ func (r request) rootReport(response cliResponse) (protocol.RootCapability, erro
 }
 
 func (r request) matchesProjectToken(token string) bool {
-	if r.task.Route.Version == 1 {
+	if r.task.Route.OperationOwned() {
 		return protocol.WireContextGuard(token) == r.task.Context.Project
 	}
 	return token == r.project.ProjectToken

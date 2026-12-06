@@ -39,7 +39,11 @@ func register[In, Out any](a *Adapter, name, description string, scopes []domain
 	if err != nil {
 		return fmt.Errorf("resolve tool input: %w", err)
 	}
-	output, err := jsonschema.For[Envelope[Out]](nil)
+	outputOptions, err := outputSchemaOptions[Out](name)
+	if err != nil {
+		return fmt.Errorf("build filesystem output schema: %w", err)
+	}
+	output, err := jsonschema.For[Envelope[Out]](outputOptions)
 	if err != nil {
 		return fmt.Errorf("build tool output: %w", err)
 	}
@@ -52,12 +56,16 @@ func register[In, Out any](a *Adapter, name, description string, scopes []domain
 	// SDK metadata is an extension map. Its values here are fixed typed OAuth
 	// declarations, never user-controlled maps or authentication authority.
 	tool := &mcp.Tool{Name: name, Description: description, InputSchema: input, OutputSchema: output, Meta: mcp.Meta{"securitySchemes": schemes}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: hints.ReadOnly, IdempotentHint: hints.Idempotent, DestructiveHint: &hints.Destructive}}
+	a.registeredTools = append(a.registeredTools, tool)
 	a.server.AddTool(tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		started := time.Now()
+		if name == "cancel_task" {
+			ctx = context.WithValue(ctx, protectedResponseKey{}, true)
+		}
 		actor, failure, challenge := a.actorWithMode(request, scopes, hints.AllScopes)
 		if failure != nil {
 			a.recordToolRejection(actor, name, failure.Code, time.Since(started))
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: failure}, challenge, nil), nil
+			return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: failure}, challenge, nil, name), nil
 		}
 		ctx, cancel := context.WithTimeout(ctx, a.options.Timeout)
 		defer cancel()
@@ -66,35 +74,55 @@ func register[In, Out any](a *Adapter, name, description string, scopes []domain
 		expires := request.Extra.TokenInfo.Expiration
 		ctx, cancelExpiry := context.WithDeadline(ctx, expires)
 		defer cancelExpiry()
-		args, inputErr := decodeToolInput[In](request.Params.Arguments, inValidator)
+		args, inputErr := decodeRegisteredToolInput[In](request.Params.Arguments, inValidator, name)
 		if inputErr != nil {
 			a.recordToolRejection(actor, name, "invalid_request", time.Since(started))
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: &ToolError{Code: "invalid_request"}}, "", nil), nil
+			return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: &ToolError{Code: "invalid_request"}}, "", nil, name), nil
 		}
 		fallback := retainInputFailure(args, &ToolError{Code: "evidence_invalid"})
 		value, callErr := handler(ctx, actor, args)
 		if failure, challenge = postHandlerInputFailure(a, ctx, expires, scopes, actor, args); failure != nil {
 			a.recordToolRejection(actor, name, failure.Code, time.Since(started))
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: retainInputFailure(args, failure)}, challenge, fallback), nil
+			return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: retainInputFailure(args, failure)}, challenge, fallback, name), nil
 		}
 		if callErr != nil {
 			a.recordInventoryFailure(actor, name, callErr)
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: inputFailure(args, callErr)}, "", fallback), nil
+			return failedToolResult(a, outValidator, ctx, expires, scopes, actor, args, value, callErr, fallback, name), nil
 		}
 		if failure = postHandlerOutputFailure(a, ctx, actor, value); failure != nil {
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: failure}, "", fallback), nil
+			return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: failure}, "", fallback, name), nil
 		}
-		result := recordedToolResult(a, actor, outValidator, Envelope[Out]{Data: &value}, "", fallback)
+		result := recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Data: &value}, "", fallback, name)
 		// Encoding, schema validation and synchronous metadata sinks can take
 		// time. Gate the complete text+structured result immediately before
 		// handing it to the SDK; network delivery is outside this local gate.
 		if failure, challenge = finalToolFailure(a, ctx, expires, scopes, actor, args, value); failure != nil {
 			a.recordToolRejection(actor, name, failure.Code, time.Since(started))
-			return recordedToolResult(a, actor, outValidator, Envelope[Out]{Error: retainInputFailure(args, failure)}, challenge, fallback), nil
+			return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: retainInputFailure(args, failure)}, challenge, fallback, name), nil
 		}
 		return result, nil
 	})
 	return nil
+}
+
+func failedToolResult[In, Out any](a *Adapter, outValidator *jsonschema.Resolved, ctx context.Context, expires time.Time, scopes []domain.Scope, actor domain.Actor, args In, value Out, callErr error, fallback *ToolError, name string) *mcp.CallToolResult {
+	failure := inputFailure(args, callErr)
+	native, projectionErr := nativeObservationFromError(callErr)
+	if projectionErr != nil {
+		failure = inputFailure(args, projectionErr)
+	}
+	failure.NativeObservation = native
+	if historical, ok := any(value).(historicalObservation); ok {
+		failure.LastObservation = historical.lastObservation()
+	}
+	if denied := postHandlerOutputFailure(a, ctx, actor, failure); denied != nil {
+		failure = retainInputFailure(args, denied)
+	}
+	result := recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: failure}, "", fallback, name)
+	if denied, authChallenge := finalToolFailure(a, ctx, expires, scopes, actor, args, failure); denied != nil {
+		return recordedToolResult(ctx, a, actor, outValidator, Envelope[Out]{Error: retainInputFailure(args, denied)}, authChallenge, fallback, name)
+	}
+	return result
 }
 
 func toolSecuritySchemes(scopes []domain.Scope, all bool) []securityScheme {
@@ -117,6 +145,19 @@ func decodeToolInput[In any](raw json.RawMessage, schema *jsonschema.Resolved) (
 		raw = json.RawMessage(`{}`)
 	}
 	if protocol.DecodeStrict(raw, &input, 1<<20) != nil || !validJSON(schema, raw) {
+		return input, protocol.ErrInvalid
+	}
+	return input, nil
+}
+
+func decodeRegisteredToolInput[In any](raw json.RawMessage, schema *jsonschema.Resolved, name string) (input In, err error) {
+	if name != "reply_to_task" && name != "steer_task" {
+		return decodeToolInput[In](raw, schema)
+	}
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	if protocol.DecodeStrictVersion(raw, &input, 1<<20, protocol.WireVersion3) != nil || !validJSON(schema, raw) {
 		return input, protocol.ErrInvalid
 	}
 	return input, nil
@@ -221,6 +262,9 @@ func (a *Adapter) recordToolRejection(actor domain.Actor, name, code string, ela
 }
 
 func observedToolClass(name string) routing.ControlClass {
+	if class := nativeObservedToolClass(name); class != "" {
+		return class
+	}
 	switch name {
 	case "resolve_project":
 		return routing.ControlClass(protocol.ResolveProject)
@@ -248,6 +292,22 @@ func observedToolClass(name string) routing.ControlClass {
 		return routing.ControlClass(protocol.ResultChunk)
 	case "cancel_task":
 		return routing.ControlClass(protocol.Cancel)
+
+	default:
+		return ""
+	}
+}
+
+func nativeObservedToolClass(name string) routing.ControlClass {
+	switch name {
+	case "reply_to_task":
+		return routing.ControlClass(protocol.ReplyInteraction)
+	case "steer_task":
+		return routing.ControlClass(protocol.SteerInteraction)
+	case "list_native_tasks", "get_native_task", "get_native_task_status", "get_native_task_events", "read_native_task_logs", "read_native_task_result":
+		return routing.ControlClass(protocol.NativeTaskReadOp)
+	case "read_native_catalog":
+		return routing.ControlClass(protocol.NativeCatalogReadOp)
 	default:
 		return ""
 	}
@@ -255,8 +315,9 @@ func observedToolClass(name string) routing.ControlClass {
 
 // Ready means the final validated response was prepared, never that the peer
 // received it or that an admitted Delegate task finished executing.
-func recordedToolResult[Out any](a *Adapter, actor domain.Actor, schema *jsonschema.Resolved, envelope Envelope[Out], challenge string, fallback *ToolError) *mcp.CallToolResult {
-	result := toolResult(schema, envelope, challenge, fallback)
+func recordedToolResult[Out any](ctx context.Context, a *Adapter, actor domain.Actor, schema *jsonschema.Resolved, envelope Envelope[Out], challenge string, fallback *ToolError, names ...string) *mcp.CallToolResult {
+	result := toolResult(schema, envelope, challenge, fallback, names...)
+	result = chargeToolResult[Out](ctx, schema, result, fallback, names...)
 	if a.options.Recorder != nil {
 		code := observability.MCPToolResponseReady
 		if result.IsError {
@@ -274,18 +335,21 @@ func validJSON(schema *jsonschema.Resolved, data []byte) bool {
 	return json.Unmarshal(data, &value) == nil && schema.Validate(value) == nil
 }
 
-func toolResult[Out any](schema *jsonschema.Resolved, envelope Envelope[Out], challenge string, fallback *ToolError) *mcp.CallToolResult {
-	data, err := protocol.Encode(envelope, 1<<20)
+func toolResult[Out any](schema *jsonschema.Resolved, envelope Envelope[Out], challenge string, fallback *ToolError, names ...string) *mcp.CallToolResult {
+	tool := ""
+	if len(names) == 1 {
+		tool = names[0]
+	}
+	envelope.Error = presentPublicError(envelope.Error, tool)
+	data, err := encodeToolEnvelope(envelope)
 	if err != nil || !validJSON(schema, data) {
-		if fallback == nil {
-			fallback = &ToolError{Code: "evidence_invalid"}
-		}
-		envelope = Envelope[Out]{Error: fallback}
+		fallback = failedToolEncoding(err, tool, fallback)
+		envelope = Envelope[Out]{Error: presentPublicError(fallback, tool)}
 		// The fallback contains only fixed primitive fields, so JSON encoding
 		// cannot fail; retain the error path rather than ignoring that invariant.
 		data, err = protocol.Encode(envelope, 1<<20)
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: `{"error":{"code":"internal_error","retryable":false}}`}}}
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: `{"error":{"code":"internal_error","retryable":false,"component":"gateway","stage":"response","reason_code":"error_encoding_failed","next_action":"stop_and_report","explanation":"Gateway could not encode a safe response. Stop and report the retained identifiers."}}`}}}
 		}
 	}
 	result := &mcp.CallToolResult{IsError: envelope.Error != nil, StructuredContent: json.RawMessage(data), Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}
@@ -304,15 +368,22 @@ func classify(err error) *ToolError {
 		return &ToolError{Code: "invalid_request"}
 	}
 	if errors.Is(cause, protocol.ErrTooLarge) {
-		return &ToolError{Code: "resource_limit", Retryable: false}
+		return &ToolError{Code: "resource_limit", Stage: "size", ReasonCode: "message_too_large_unattributed", Retryable: false, NextAction: "stop_and_report"}
 	}
 	var failure *domain.Error
 	if errors.As(cause, &failure) && failure != nil {
-		return &ToolError{Code: string(failure.Code), Retryable: failure.Code == domain.Pending || failure.Code == domain.ResourceLimit}
+		value := &ToolError{Code: string(failure.Code), Retryable: failure.Code == domain.Pending || failure.Code == domain.ResourceLimit}
+		if failure.Code == domain.ResourceLimit {
+			value.Component = "gateway"
+			if reason := failure.RoutingCapacityReason(); reason != "" {
+				value.Stage, value.ReasonCode, value.NextAction = "routing", reason, "retry_later"
+			}
+		}
+		return value
 	}
 	var remote *gateway.RemoteError
 	if errors.As(cause, &remote) && remote != nil && remote.Failure.Validate() == nil {
-		return &ToolError{Code: remote.Failure.Code, Stage: remote.Failure.Stage, Retryable: remote.Failure.Retryable}
+		return &ToolError{Code: remote.Failure.Code, Component: remote.Failure.Component, Stage: remote.Failure.Stage, Retryable: remote.Failure.Retryable, ReasonCode: remote.Failure.ReasonCode, NextAction: remote.Failure.NextAction}
 	}
 	return &ToolError{Code: "internal_error", Retryable: false}
 }
@@ -328,6 +399,12 @@ func inputFailure[In any](input In, err error) *ToolError {
 func retainInputFailure[In any](input In, failure *ToolError) *ToolError {
 	if retained, ok := any(input).(retainedRequestInput); ok {
 		failure.RequestID = retained.retainedRequestID()
+	}
+	if retained, ok := any(input).(retainedOperationInput); ok {
+		failure.OperationID = retained.retainedOperationID()
+	}
+	if retained, ok := any(input).(retainedMessageInput); ok {
+		failure.MessageID = retained.retainedMessageID()
 	}
 	return failure
 }
@@ -355,16 +432,57 @@ func constrainInput(schema *jsonschema.Schema, tool string) {
 		property.Pattern = `^[a-f0-9]{32}$`
 	}
 	if property := schema.Properties["request_id"]; property != nil {
+		if tool == "reply_to_task" {
+			property.MinLength = pointer(1)
+			property.MaxLength = pointer(4096)
+		} else {
+			property.Pattern = `^[a-f0-9]{32}$`
+			property.MinLength = pointer(32)
+			property.MaxLength = pointer(32)
+		}
+	}
+	if property := schema.Properties["message_id"]; property != nil {
 		property.Pattern = `^[a-f0-9]{32}$`
 		property.MinLength = pointer(32)
 		property.MaxLength = pointer(32)
 	}
+	if property := schema.Properties["text"]; property != nil {
+		property.MinLength = pointer(1)
+		property.MaxLength = pointer(256 << 10)
+	}
 	constrainReadInput(schema, tool)
+	constrainNativeReadInput(schema, tool)
 	if property := schema.Properties["permission"]; property != nil {
 		property.Enum = []any{"read-only", "workspace-write", "danger-full-access"}
 	}
 	if property := schema.Properties["budget_seconds"]; property != nil {
 		property.Minimum = pointer(1.0)
+	}
+}
+
+func constrainNativeReadInput(schema *jsonschema.Schema, tool string) {
+	switch tool {
+	case "list_native_tasks", "get_native_task", "get_native_task_status", "get_native_task_events", "read_native_task_logs", "read_native_task_result", "read_native_catalog":
+		if p := schema.Properties["cursor"]; p != nil {
+			p.MaxLength = pointer(16384)
+			p.Pattern = ""
+		}
+		if p := schema.Properties["task_id"]; p != nil {
+			p.Pattern = `^[a-f0-9]{32}$`
+		}
+		if p := schema.Properties["limit"]; p != nil {
+			maximum := 65536.0
+			if tool == "list_native_tasks" {
+				maximum = 200
+			}
+			if tool == "read_native_catalog" {
+				maximum = 50
+			}
+			p.Maximum = &maximum
+		}
+		if p := schema.Properties["operation"]; p != nil {
+			p.Enum = []any{"providers", "capabilities", "context", "workspaces", "workspace", "checkpoints", "checkpoint", "teams", "team", "team-default", "schedules", "schedule", "schedule-health", "schedule-policy", "schedule-history", "schedule-execution"}
+		}
 	}
 }
 
@@ -413,6 +531,7 @@ func constrainSelectionMode(schema *jsonschema.Schema, tool string) {
 		schema.OneOf = []*jsonschema.Schema{
 			{Required: []string{"selection"}, Not: anyPresent("project_alias")},
 			{Required: []string{"project_alias"}, Not: anyPresent("selection")},
+			{Required: []string{"device_id"}, Not: anyPresent("selection", "project_alias")},
 		}
 	case "prepare_continuation":
 		// Omission inherits. An explicit value must retain its declared type.

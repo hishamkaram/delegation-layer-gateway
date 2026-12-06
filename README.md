@@ -4,16 +4,23 @@ A trusted, self-hosted gateway connecting remote MCP clients to explicitly selec
 devices running [Delegation Layer](https://github.com/hishamkaram/delegation-layer).
 Clients use MCP over HTTPS; device connectors initiate outbound WSS connections.
 
-**Gateway 0.3.0 pairs with Delegate 0.10.0.** Each new dispatch and continuation
+**Gateway 0.4.0 pairs with Delegate 0.11.0.** Each new dispatch and continuation
 must explicitly choose a positive execution duration or `unlimited`; there is no
 automatic time budget. Delegate retains supervision and cancellation. Unlimited
 requests require matching Native capability support.
 
-Workspace browsing, requested file reads, automatic OS temporary scopes and
-Native-owned provider discovery remain available. Connect once
-with `delegate gateway connect`, then approve a workspace once; project aliases
-are not part of the new task flow. The [release assessment](docs/release-assessment.md)
-separates current budget acceptance from historical cloud and installation evidence.
+This version adds unrestricted filesystem/cwd access for new
+profiles, optional workspace restriction, Native-owned unrestricted execution
+defaults, local-task reads and current lifecycle observations. Existing profiles
+keep their prior restriction until explicitly changed. Unsupported provider
+permissions fail before launch. It requires the coordinated Native
+and Gateway changes; historical acceptance below does not validate it.
+
+Connect with `delegate gateway connect`; unrestricted mode needs no workspace
+approval. Use `delegate gateway access show` to inspect the
+committed policy. Project aliases remain a legacy route.
+The [release assessment](docs/release-assessment.md)
+records source verification, Codex/read/error acceptance and deployed-runtime limits.
 Start with the [Native connection guide](docs/native-connect.md) and
 [cloud refresh setup](docs/cloud-login.md). Installed releases and the historical
 MVP evidence below have their own recorded scope.

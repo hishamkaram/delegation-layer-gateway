@@ -58,7 +58,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() {
 		if closeErr := peer.Close(); closeErr != nil {
-			h.test.Error(closeErr)
+			reportFixtureCloseFailure(h.test, closeErr)
 		}
 	}()
 	generation, err := h.store.NextConnectionGeneration(preflight, ref, h.config.BootEpoch, h.now())

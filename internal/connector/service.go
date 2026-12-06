@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -52,6 +53,9 @@ func (s *Service) report(ctx context.Context, p peer) error {
 		return ErrConfiguration
 	}
 	report, err := s.adapter.CapabilitiesV2(ctx)
+	if s.adapter.NativeParity() {
+		report, err = s.adapter.CapabilitiesV3(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -210,8 +214,15 @@ func (s *Service) attach(ctx context.Context, p peer) error {
 	}
 }
 
-func (s *Service) refuse(ctx context.Context, incoming control) error {
-	if rejectErr := incoming.Reject(ctx, protocol.Failure{Code: "resource_limit", Retryable: true}); rejectErr != nil {
+func (s *Service) refuse(ctx context.Context, incoming control, command protocol.Command, cause error) error {
+	reply := failed(command.Operation, cause)
+	if reply.Error != nil && reply.Error.Code == "resource_limit" {
+		reply.Error.Stage = "intake"
+	}
+	// Intake has not decoded a historical task route. Keep the existing
+	// operation-specific pre-route legacy projection for this rejection too.
+	reply = projectControlReply(reply, incoming.Frame().Version, command.Operation, 0)
+	if rejectErr := incoming.Reject(ctx, *reply.Error); rejectErr != nil {
 		s.recordError("rejection_unavailable")
 		s.requireReconcile()
 		if discardErr := incoming.Discard(); discardErr != nil {
@@ -226,6 +237,9 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	version := protocol.Version
 	if s.adapter.WorkspaceMode() {
 		version = protocol.WireVersion2
+		if s.adapter.NativeParity() {
+			version = protocol.WireVersion3
+		}
 	}
 	command, decodeErr := protocol.DecodeCommandVersion(frame, version)
 	if decodeErr != nil {
@@ -236,7 +250,7 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	}
 	held, acquireErr := s.adapter.limits.acquire(command.Operation)
 	if acquireErr != nil {
-		return s.refuse(ctx, incoming)
+		return s.refuse(ctx, incoming, command, acquireErr)
 	}
 	frame.Payload = nil
 	j := &job{call: incoming.ControlCall(), control: incoming, frame: frame, command: command, generation: s.adapter.Generation(), connection: attached, held: held}
@@ -244,24 +258,27 @@ func (s *Service) queueIncoming(ctx context.Context, attached *connection, incom
 	if command.Operation == protocol.Cancel || command.Operation == protocol.FenceAbsent {
 		lane = s.urgent
 	}
-	if !s.enqueue(j, lane) {
+	if enqueueErr := s.enqueue(j, lane); enqueueErr != nil {
 		held.release()
-		return s.refuse(ctx, incoming)
+		return s.refuse(ctx, incoming, command, enqueueErr)
 	}
 	return nil
 }
 
-func (s *Service) enqueue(j *job, lane chan<- *job) bool {
+func (s *Service) enqueue(j *job, lane chan<- *job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return false
+		return capacity("connector_intake_closing")
 	}
 	select {
 	case lane <- j:
-		return true
+		return nil
 	default:
-		return false
+		if lane == s.urgent {
+			return capacity("connector_protected_intake_queue_full")
+		}
+		return capacity("connector_ordinary_intake_queue_full")
 	}
 }
 
@@ -311,7 +328,8 @@ func (s *Service) perform(owner context.Context, j *job) {
 		}
 		return err
 	}
-	reply := s.adapter.execute(ctx, j.command, acceptance{generation: j.generation, wireVersion: j.frame.Version, operationID: j.frame.OperationID, claim: accept, held: &j.held})
+	var publication *publicationGuard
+	reply := s.adapter.execute(ctx, j.command, acceptance{generation: j.generation, wireVersion: j.frame.Version, operationID: j.frame.OperationID, claim: accept, held: &j.held, retainPublication: func(guard *publicationGuard) { publication = guard }})
 	s.mu.Lock()
 	delete(s.active, j)
 	s.mu.Unlock()
@@ -320,7 +338,7 @@ func (s *Service) perform(owner context.Context, j *job) {
 	// unobserved after the census already accounts for its settled CLI.
 	completion := s.completion(j, claimed)
 	response, cancelResponse := context.WithTimeout(context.WithoutCancel(owner), 5*time.Second)
-	if replyErr := j.control.ReplyControl(response, reply, completion); replyErr != nil {
+	if replyErr := publishControlReply(response, j.control, reply, completion, publication); replyErr != nil {
 		s.recordError("reply_unavailable")
 		s.replyUnavailable(j.call)
 		if !claimed {
@@ -331,6 +349,18 @@ func (s *Service) perform(owner context.Context, j *job) {
 	}
 
 	cancelResponse()
+}
+
+func publishControlReply(ctx context.Context, control control, reply protocol.Reply, completion protocol.ControlCompletion, guard *publicationGuard) (result error) {
+	if reply.Error != nil && reply.Error.LastObservation == nil || guard == nil {
+		return control.ReplyControl(ctx, reply, completion)
+	}
+	release, err := guard.Lock(ctx)
+	if err != nil {
+		return control.ReplyControl(ctx, failed(reply.Operation, err), completion)
+	}
+	defer func() { result = errors.Join(result, release()) }()
+	return control.ReplyControl(ctx, reply, completion)
 }
 func (s *Service) recordError(code string) { s.mu.Lock(); s.lastError = code; s.mu.Unlock() }
 

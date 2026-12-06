@@ -15,6 +15,9 @@ const (
 	QueueFrames            = 32
 	DeviceQueueBytes       = 1 << 20
 	GlobalQueueBytes       = 8 << 20
+	DeviceQueueBytesV3     = 16 << 20
+	GlobalQueueBytesV3     = 64 << 20
+	ReceiveBufferBytesV3   = 64 << 20
 	ProtectedFrames        = 2
 	ProtectedDeviceBytes   = DeviceQueueBytes - protocol.MaxAdmissionFrameBytes
 	ProtectedGlobalBytes   = 256 << 10
@@ -27,10 +30,6 @@ const (
 	ordinaryTraffic trafficClass = iota
 	protectedTraffic
 )
-
-func hasCountCapacity(total, ordinary int, class trafficClass) bool {
-	return total < QueueFrames && (class == protectedTraffic || ordinary < QueueFrames-ProtectedFrames)
-}
 
 // Only fully validated bounded cancellation/fence controls receive headroom.
 // There is no peer-supplied priority flag; replies inherit their request class.
@@ -46,7 +45,7 @@ func commandClass(command protocol.Command) (trafficClass, error) {
 		if protocol.DecodeStrict(command.Body, &body, protocol.MaxFrameBytes) != nil || body.Task.Validate(false) != nil {
 			return ordinaryTraffic, fail(ErrProtocol, nil)
 		}
-	case protocol.ResolveProject, protocol.SelectProject, protocol.ProviderModels, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ResolveProject, protocol.SelectProject, protocol.ProviderModels, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit:
 		return ordinaryTraffic, validateMetadataCommand(command)
 	case protocol.Continue:
 		return ordinaryTraffic, validateMetadataBody(command.Body, &protocol.Continuation{})
@@ -62,6 +61,16 @@ func commandClass(command protocol.Command) (trafficClass, error) {
 // they cannot claim the cancellation/fence headroom.
 func validateMetadataCommand(command protocol.Command) error {
 	switch command.Operation {
+	case protocol.NativeTaskReadOp:
+		return validateMetadataBody(command.Body, &protocol.NativeTaskQuery{})
+	case protocol.NativeCatalogReadOp:
+		return validateMetadataBody(command.Body, &protocol.NativeCatalogQuery{})
+	case protocol.ReplyInteraction, protocol.SteerInteraction:
+		var body protocol.InteractionControl
+		if protocol.DecodeStrictVersion(command.Body, &body, protocol.MaxFrameBytes, protocol.WireVersion3) == nil && body.ValidateFor(command.Operation) == nil {
+			return nil
+		}
+		return fail(ErrProtocol, nil)
 	case protocol.ResolveProject:
 		return validateMetadataBody(command.Body, &protocol.ResolveProjectRequest{})
 	case protocol.SelectProject:
@@ -70,7 +79,7 @@ func validateMetadataCommand(command protocol.Command) error {
 		return validateMetadataBody(command.Body, &protocol.ModelQuery{})
 	case protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit:
 		var body protocol.FilesystemRequest
-		if protocol.DecodeStrict(command.Body, &body, protocol.MaxFrameBytes) == nil && body.ValidateFor(command.Operation) == nil {
+		if protocol.DecodeStrictVersion(command.Body, &body, protocol.MaxFrameBytes, protocol.WireVersion3) == nil && body.ValidateFor(command.Operation) == nil {
 			return nil
 		}
 	case protocol.ContextInspect, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen:
@@ -129,6 +138,7 @@ type (
 		// EnableWireV2 explicitly opts this server into the new protocol. A
 		// legacy deployment offers v1 only; negotiation never downgrades v2.
 		EnableWireV2 bool
+		EnableWireV3 bool
 		// CredentialDenied observes only a verified new registration rejected by
 		// the registry with a sole policy denial. It never changes authorization.
 		CredentialDenied func(domain.CredentialRef)
@@ -172,31 +182,55 @@ type SendGuard func(context.Context, Metadata) error
 
 // budget is the sole byte owner; callers hold their session mutex first.
 type budget struct {
-	mu   sync.Mutex
-	used int
+	mu         sync.Mutex
+	used       int
+	legacyUsed int
+	receiving  int
 }
 
-func (b *budget) acquire(s *session, n int, class trafficClass) bool {
+func (b *budget) acquire(s *session, n int, class trafficClass) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	deviceLimit, globalLimit := DeviceQueueBytes-ProtectedDeviceBytes, GlobalQueueBytes-ProtectedGlobalBytes
-	if class == protectedTraffic {
-		deviceLimit, globalLimit = DeviceQueueBytes, GlobalQueueBytes
-		if n > MaxProtectedFrameBytes {
-			return false
-		}
+	deviceLimit, globalLimit := DeviceQueueBytes, GlobalQueueBytesV3
+	legacy := s.wireVersion != protocol.WireVersion3
+	if !legacy {
+		deviceLimit = DeviceQueueBytesV3
 	}
-	if n < 0 || n > deviceLimit-s.bytes || n > globalLimit-b.used {
-		return false
+	legacyLimit := GlobalQueueBytes
+	if class == ordinaryTraffic {
+		deviceLimit -= ProtectedDeviceBytes
+		globalLimit -= ProtectedGlobalBytes
+		legacyLimit -= ProtectedGlobalBytes
+	}
+	if class == protectedTraffic && n > MaxProtectedFrameBytes {
+		return protocol.ErrTooLarge
+	}
+	if n < 0 {
+		return capacity("")
+	}
+	if n > deviceLimit-s.bytes {
+		return capacity("transport_device_bytes_full")
+	}
+	if n > globalLimit-b.used {
+		return capacity("transport_global_bytes_full")
+	}
+	if legacy && n > legacyLimit-b.legacyUsed {
+		return capacity("transport_legacy_bytes_full")
 	}
 	b.used += n
 	s.bytes += n
-	return true
+	if legacy {
+		b.legacyUsed += n
+	}
+	return nil
 }
 
 func (b *budget) release(s *session, n int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.used -= n
+	if s.wireVersion != protocol.WireVersion3 {
+		b.legacyUsed -= n
+	}
 	s.bytes -= n
 }

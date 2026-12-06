@@ -53,28 +53,32 @@ func newLimits() limits {
 }
 
 func (l limits) acquire(op protocol.Operation) (permit, error) {
-	lane := l.ordinary
+	lane, reason := l.ordinary, "connector_ordinary_controls_full"
 	if op == protocol.Cancel || op == protocol.FenceAbsent {
-		lane = l.urgent
+		lane, reason = l.urgent, "connector_protected_controls_full"
 	}
-	channels := []chan struct{}{lane}
+	type lanePermit struct {
+		channel chan struct{}
+		reason  string
+	}
+	channels := []lanePermit{{lane, reason}}
 	if op == protocol.Admit || op == protocol.Continue || op == protocol.ResumeExisting {
-		channels = append(channels, l.admission)
+		channels = append(channels, lanePermit{l.admission, "connector_admission_controls_full"})
 	}
 	if op.ScanConsumer() {
-		channels = append(channels, l.scan)
+		channels = append(channels, lanePermit{l.scan, "connector_scan_controls_full"})
 	}
 	if op == protocol.ResolveProject || op == protocol.SelectProject {
-		channels = append(channels, l.resolution)
+		channels = append(channels, lanePermit{l.resolution, "connector_resolution_controls_full"})
 	}
 	p := permit{}
-	for _, ch := range channels {
+	for _, lane := range channels {
 		select {
-		case ch <- struct{}{}:
-			p.channels = append(p.channels, ch)
+		case lane.channel <- struct{}{}:
+			p.channels = append(p.channels, lane.channel)
 		default:
 			p.release()
-			return permit{}, ErrCapacity
+			return permit{}, capacity(lane.reason)
 		}
 	}
 	return p, nil
@@ -88,6 +92,7 @@ type controlOwner struct {
 	cleanupFailed bool
 	cleanupBusy   bool
 	held          permit
+	publication   *publicationGuard
 }
 
 // Adapter owns config generations, CLI permits and unsettled controls. It has
@@ -167,6 +172,7 @@ type invocation struct {
 	config                *configuration
 	startGuard            func(context.Context) (func() error, error)
 	classifyArgumentExit2 bool
+	nativeFeatureProbe    bool
 }
 
 func (a *Adapter) run(ctx context.Context, call invocation) (cliResponse, error) {
@@ -213,13 +219,22 @@ func (a *Adapter) run(ctx context.Context, call invocation) (cliResponse, error)
 		// uncertainty must never cause another Start with this invocation.
 		return cliResponse{}, errors.Join(ErrPending, unlockErr)
 	}
-	if stdout.overflow || stderr.overflow {
-		return cliResponse{}, ErrCapacity
+	if stdout.overflow {
+		return cliResponse{}, capacity("connector_stdout_too_large")
+	}
+	if stderr.overflow {
+		return cliResponse{}, capacity("connector_stderr_too_large")
 	}
 	return decodeCLIOutput(call, stdout.data, limit, waitErr)
 }
 
 func decodeCLIOutput(call invocation, data []byte, limit int, waitErr error) (cliResponse, error) {
+	if call.nativeFeatureProbe && len(bytes.TrimSpace(data)) == 0 {
+		var exit *exec.ExitError
+		if errors.As(waitErr, &exit) && exit.ExitCode() == 2 {
+			return cliResponse{}, errIncompatibleNative
+		}
+	}
 	// Native ParseArguments writes usage to stderr and exits 2 before its JSON
 	// response boundary. Only new admission opts into this narrow projection.
 	// No receipt, absence, accepted outcome or execution closure is inferred.
@@ -229,7 +244,7 @@ func decodeCLIOutput(call invocation, data []byte, limit int, waitErr error) (cl
 			return cliResponse{}, errNativeArguments
 		}
 	}
-	response, err := decodeResponse(data, call.command, limit)
+	response, err := decodeResponse(data, call.command, limit, call.config.NativeParity)
 	if err != nil {
 		return cliResponse{}, err
 	}
@@ -256,7 +271,7 @@ func (a *Adapter) begin(ctx context.Context, cfg *configuration) (*controlOwner,
 	}
 	dir, err := os.MkdirTemp(cfg.TemporaryDirectory, "gateway-control-")
 	if err != nil {
-		return nil, ErrCapacity
+		return nil, temporaryStorage(err)
 	}
 	deadline := a.now().Add(cfg.ControlTimeout)
 	if caller, ok := ctx.Deadline(); ok && caller.Before(deadline) {
@@ -273,13 +288,13 @@ func (o *controlOwner) file(name string, data []byte) (string, error) {
 	path := filepath.Join(o.temporary, name)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return "", ErrCapacity
+		return "", temporaryStorage(err)
 	}
 	o.files = append(o.files, path)
 	_, writeErr := file.Write(data)
 	closeErr := file.Close()
-	if errors.Join(writeErr, closeErr) != nil {
-		return "", ErrCapacity
+	if storageErr := errors.Join(writeErr, closeErr); storageErr != nil {
+		return "", temporaryStorage(storageErr)
 	}
 	return path, nil
 }

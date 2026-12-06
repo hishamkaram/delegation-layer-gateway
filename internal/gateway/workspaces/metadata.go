@@ -3,6 +3,7 @@ package workspaces
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
@@ -39,10 +40,10 @@ func (s *Service) exchangeOwnedMetadata(ctx context.Context, actor domain.Actor,
 	if err != nil {
 		return gateway.MetadataSource{}, err
 	}
-	if snapshot.CapabilitiesV2.Root == nil || !slices.Contains(snapshot.CapabilitiesV2.Root.Features, feature) {
-		return gateway.MetadataSource{}, &gateway.RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required"}}
+	root, nativeTask, err := metadataRoot(snapshot, operation, body, feature)
+	if err != nil {
+		return gateway.MetadataSource{}, err
 	}
-	root := domain.RootGuard(snapshot.CapabilitiesV2.Root.Root)
 	_, tx, err := s.options.Controls.Exchange(ctx, gateway.MetadataCall{
 		Actor: actor, Device: device, Operation: domain.OperationID("metadata-" + rand.Text()), Scope: scopes[len(scopes)-1],
 		Command: protocol.Command{Operation: operation, Root: string(root), Body: body}, Authorize: authorize,
@@ -54,20 +55,64 @@ func (s *Service) exchangeOwnedMetadata(ctx context.Context, actor domain.Actor,
 			if e != nil {
 				return e
 			}
+			if operation == protocol.NativeTaskReadOp {
+				return s.options.Store.CheckNativeTaskMetadata(call, actor, current, nativeTask, s.options.Now())
+			}
 			return s.options.Store.CheckWorkspaceMetadata(call, actor, scopes, current, s.options.Now())
 		},
 		Validate: func(reply protocol.Reply, _ domain.Transmission) error { return validate(reply, root) },
 	})
+	source := gateway.MetadataSource{Binding: domain.OwnedRootBinding{Route: domain.RootRoute{Device: device, Root: root}, Credential: tx.Credential, Connection: tx.Connection}, Operation: operation, Task: nativeTask}
 	if err != nil {
-		return gateway.MetadataSource{}, err
+		return s.failedMetadataSource(ctx, actor, source, err)
 	}
-	source := gateway.MetadataSource{Binding: domain.OwnedRootBinding{Route: domain.RootRoute{Device: device, Root: root}, Credential: tx.Credential, Connection: tx.Connection}, Operation: operation}
 	// Exchange has returned, including reservation cleanup and its synchronous
 	// routing observer. Recheck the original source after all those callbacks.
 	if err = s.CheckMetadataObservation(ctx, actor, source, nil); err != nil {
 		return gateway.MetadataSource{}, err
 	}
 	return source, nil
+}
+
+// metadataRoot validates only the negotiated read contract and immutable
+// source identity. Native retains filesystem and execution policy ownership.
+func metadataRoot(snapshot gateway.LinkSnapshot, operation protocol.Operation, body []byte, feature string) (domain.RootGuard, domain.TaskID, error) {
+	feature, task, err := metadataRequestFeature(operation, body, feature)
+	if err != nil {
+		return "", "", err
+	}
+	if operation == protocol.NativeTaskReadOp || operation == protocol.NativeCatalogReadOp {
+		if snapshot.WireVersion != protocol.WireVersion3 {
+			return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "connector_upgrade_required", Component: "connector", NextAction: "upgrade_connector"}}
+		}
+	}
+	if snapshot.CapabilitiesV2.Root == nil {
+		return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "device_not_ready", Component: "native", Stage: "context", ReasonCode: "native_root_uninitialized", NextAction: "initialize_native_root"}}
+	}
+	if feature != "" && !slices.Contains(snapshot.CapabilitiesV2.Root.Features, feature) {
+		return "", "", &gateway.RemoteError{Failure: protocol.Failure{Code: "unsupported_feature", Component: "native", Stage: "capability", ReasonCode: feature, NextAction: "upgrade_native"}}
+	}
+	return domain.RootGuard(snapshot.CapabilitiesV2.Root.Root), task, nil
+}
+
+func metadataRequestFeature(operation protocol.Operation, body []byte, feature string) (string, domain.TaskID, error) {
+	if operation == protocol.NativeTaskReadOp {
+		var q protocol.NativeTaskQuery
+		if protocol.DecodeStrict(body, &q, protocol.MaxFrameBytes) != nil || q.Validate() != nil {
+			return "", "", domain.ErrInvalid
+		}
+		return feature, domain.TaskID(q.TaskID), nil
+	}
+	if operation == protocol.NativeCatalogReadOp {
+		var q protocol.NativeCatalogQuery
+		if protocol.DecodeStrict(body, &q, protocol.MaxFrameBytes) != nil || q.Validate() != nil {
+			return "", "", domain.ErrInvalid
+		}
+		if q.Operation == "providers" || q.Operation == "capabilities" {
+			feature = ""
+		}
+	}
+	return feature, "", nil
 }
 
 // CheckMetadataObservation checks the original source against current live
@@ -92,6 +137,14 @@ func (s *Service) CheckMetadataObservation(ctx context.Context, actor domain.Act
 	}
 	if err = s.options.Store.CheckWorkspaceMetadata(ctx, actor, scopes, current, s.options.Now()); err != nil {
 		return err
+	}
+	if source.Operation == protocol.NativeTaskReadOp {
+		if err = s.options.Store.CheckNativeTaskMetadata(ctx, actor, current, source.Task, s.options.Now()); err != nil {
+			return err
+		}
+		if err = s.options.Store.CheckNativeTaskPage(ctx, actor, current, source.Tasks, s.options.Now()); err != nil {
+			return err
+		}
 	}
 	// The one Registry transaction checked every scope and the original binding.
 	// Observe current in-memory presence afterward; no later authorization I/O
@@ -120,15 +173,36 @@ func metadataObservationScopes(operation protocol.Operation, additional domain.S
 
 func metadataRequirements(operation protocol.Operation) (domain.ScopeSet, string, error) {
 	switch operation {
+	case protocol.NativeTaskReadOp:
+		return domain.ScopeSet{domain.TaskRead}, "", nil
+	case protocol.NativeCatalogReadOp:
+		return domain.ScopeSet{domain.TaskRead}, protocol.FeatureNativeRead, nil
 	case protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit:
 		return domain.ScopeSet{domain.TaskDispatch, domain.TaskRead}, protocol.FeatureFilesystem, nil
 	case protocol.SelectProject:
 		return domain.ScopeSet{domain.TaskDispatch}, protocol.FeatureNativeOptions, nil
 	case protocol.ProviderModels:
 		return domain.ScopeSet{domain.TaskDispatch}, protocol.FeatureScopedModels, nil
-	case protocol.ContextInspect, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
+	case protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ContextInspect, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
 		return nil, "", domain.ErrInvalid
 	default:
 		return nil, "", domain.ErrInvalid
 	}
+}
+
+func (s *Service) failedMetadataSource(ctx context.Context, actor domain.Actor, source gateway.MetadataSource, cause error) (gateway.MetadataSource, error) {
+	var remote *gateway.RemoteError
+	if !errors.As(gateway.SoleError(cause), &remote) || remote == nil || remote.Failure.LastObservation == nil {
+		return gateway.MetadataSource{}, cause
+	}
+	provenance := gateway.NativeErrorSource{Metadata: &source}
+	if provenance.ValidateFor(*remote.Failure.LastObservation) != nil {
+		return gateway.MetadataSource{}, domain.Reject(domain.EvidenceInvalid)
+	}
+	if err := s.CheckMetadataObservation(ctx, actor, source, nil); err != nil {
+		return gateway.MetadataSource{}, err
+	}
+	failed := *remote
+	failed.NativeSource = &provenance
+	return source, &failed
 }

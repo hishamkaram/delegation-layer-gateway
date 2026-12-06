@@ -159,8 +159,9 @@ type (
 		Request   FrozenRequest
 	}
 	DispatchView struct {
-		Operation OperationView
-		Request   FrozenRequest
+		Operation             OperationView
+		Request               FrozenRequest
+		AdmissionConfirmation AdmissionConfirmation
 	}
 	RecoveryView struct {
 		Correlation Correlation
@@ -216,13 +217,21 @@ type (
 	}
 	// DelegateObservation is a dated cache. No provider output or result bytes belong here.
 	DelegateObservation struct {
-		Kind           ObservationKind
-		ObservedAt     time.Time
-		SpecDigest     Digest
-		Result         *ResultDescriptor
-		Closure        *ClosureEvidence
-		ConfirmedStop  *StopConfirmation
-		ClosurePending ClosurePending
+		Kind                 ObservationKind
+		ObservedAt           time.Time
+		SpecDigest           Digest
+		Result               *ResultDescriptor
+		Closure              *ClosureEvidence
+		ConfirmedStop        *StopConfirmation
+		ClosurePending       ClosurePending
+		Facts                *NativeTaskFacts `json:",omitempty"`
+		FactsObservedAt      time.Time        `json:",omitzero"`
+		Resolution           string           `json:",omitempty"`
+		Admission            string           `json:",omitempty"`
+		Liveness             string           `json:",omitempty"`
+		Publication          string           `json:",omitempty"`
+		Verdict              string           `json:",omitempty"`
+		AdmissionConfirmedAt time.Time        `json:",omitzero"`
 	}
 )
 
@@ -309,6 +318,9 @@ func (o DelegateObservation) validateClosure() error {
 }
 
 func (o DelegateObservation) Validate(now time.Time) error {
+	if o.validateNativeFactDates() != nil {
+		return ErrInvalid
+	}
 	if err := o.Kind.Validate(); err != nil {
 		return err
 	}
@@ -330,6 +342,33 @@ func (o DelegateObservation) Validate(now time.Time) error {
 		return o.Result.Digest.Validate()
 	}
 	return nil
+}
+
+func (o DelegateObservation) validateNativeFactDates() error {
+	if o.Facts != nil && o.Facts.ValidateFor("", o.SpecDigest.Hex()) != nil {
+		return ErrInvalid
+	}
+	if o.Facts != nil && (o.FactsObservedAt.IsZero() || o.FactsObservedAt.After(o.ObservedAt)) {
+		return ErrInvalid
+	}
+	if !o.AdmissionConfirmedAt.IsZero() && o.AdmissionConfirmedAt.After(o.ObservedAt) {
+		return ErrInvalid
+	}
+	if o.Admission != "" && !nativeDisposition(o.Admission, o.Liveness, o.Publication) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// AdmissionConfirmation is dated Native admission evidence authorized for the
+// dispatch caller. It contains no result, task contents or current liveness.
+type AdmissionConfirmation struct {
+	Confirmed  bool      `json:"confirmed"`
+	ObservedAt time.Time `json:"observed_at,omitzero"`
+}
+
+func (o DelegateObservation) AdmissionConfirmation() AdmissionConfirmation {
+	return AdmissionConfirmation{Confirmed: !o.AdmissionConfirmedAt.IsZero(), ObservedAt: o.AdmissionConfirmedAt}
 }
 
 type ValidatedObservation struct {

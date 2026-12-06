@@ -58,6 +58,8 @@ func (census) Acknowledge(ctx context.Context, _ protocol.ControlInventoryAck) e
 // the existing root initializer. Its peer models Native namespace/pin replies;
 // it executes no Native binary, provider or task.
 type fixture struct {
+	wireVersion               int
+	nativeRead                func(protocol.Command) (any, error)
 	store                     *registry.Store
 	backend                   *workspaces.Service
 	actor                     domain.Actor
@@ -90,7 +92,12 @@ func ownerPolicy() domain.OwnerPolicy {
 
 func newFixture(t *testing.T, extraFeatures ...string) *fixture {
 	t.Helper()
-	f := &fixture{root: domain.RootGuard(protocol.WireContextGuard("fixture native root")), workspace: protocol.WorkspaceBinding{ID: "work", Guard: protocol.WireContextGuard("fixture approved workspace")}, pins: make(map[string]protocol.ResolvedProject)}
+	return newWireFixture(t, protocol.WireVersion2, nil, extraFeatures...)
+}
+
+func newWireFixture(t *testing.T, wireVersion int, nativeRead func(protocol.Command) (any, error), extraFeatures ...string) *fixture {
+	t.Helper()
+	f := &fixture{wireVersion: wireVersion, nativeRead: nativeRead, root: domain.RootGuard(protocol.WireContextGuard("fixture native root")), workspace: protocol.WorkspaceBinding{ID: "work", Guard: protocol.WireContextGuard("fixture approved workspace")}, pins: make(map[string]protocol.ResolvedProject)}
 	f.policyRevision.Store(1)
 	f.features = append([]string{protocol.FeatureNamespaceAdmission, protocol.FeatureNamespaceMutationLease, protocol.WorkspaceFeature}, extraFeatures...)
 	var err error
@@ -143,7 +150,7 @@ func (f *fixture) enroll(t *testing.T) (*x509.Certificate, tls.Certificate, doma
 func (f *fixture) connect(t *testing.T, ca *x509.Certificate, certificate tls.Certificate) {
 	t.Helper()
 	var err error
-	f.hub, err = devicehub.NewHub(t.Context(), devicehub.Config{EnableWireV2: true, GatewayID: f.gateway, BootEpoch: "workspace-fixture-boot", Routing: f.store}, f.store, time.Now)
+	f.hub, err = devicehub.NewHub(t.Context(), devicehub.Config{EnableWireV2: true, EnableWireV3: f.wireVersion == protocol.WireVersion3, GatewayID: f.gateway, BootEpoch: "workspace-fixture-boot", Routing: f.store}, f.store, time.Now)
 	require(t, err)
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
@@ -161,7 +168,10 @@ func (f *fixture) connect(t *testing.T, ca *x509.Certificate, certificate tls.Ce
 	owned.TLSClientConfig.Certificates = []tls.Certificate{certificate}
 	t.Cleanup(owned.CloseIdleConnections)
 	report := protocol.CapabilityReportV2{ObservedAt: time.Now(), Root: &protocol.RootCapability{Root: string(f.root), ContractVersion: 1, Features: f.features}, Workspaces: []protocol.WorkspaceCapability{{WorkspaceBinding: f.workspace, Name: "code", PolicyRevision: 1}}, ProjectBudget: &protocol.ProjectBudget{Limit: 1024, ByteLimit: 4 << 20}}
-	f.peer, err = transport.Dial(t.Context(), transport.ClientConfig{WireVersion: 2, URL: "wss" + strings.TrimPrefix(server.URL, "https"), GatewayID: f.gateway, Certificate: certificate.Leaf, CapabilitiesV2: &report, Routing: census{}}, &http.Client{Transport: owned}, time.Now)
+	if f.wireVersion == protocol.WireVersion3 {
+		report.Access = &domain.AccessPolicy{Mode: domain.AccessWorkspaces, Revision: 1}
+	}
+	f.peer, err = transport.Dial(t.Context(), transport.ClientConfig{WireVersion: f.wireVersion, URL: "wss" + strings.TrimPrefix(server.URL, "https"), GatewayID: f.gateway, Certificate: certificate.Leaf, CapabilitiesV2: &report, Routing: census{}}, &http.Client{Transport: owned}, time.Now)
 	require(t, err)
 	t.Cleanup(func() { require(t, f.peer.Close()) })
 	ready, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -240,7 +250,7 @@ func (f *fixture) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		command, err := protocol.DecodeCommandVersion(frame, 2)
+		command, err := protocol.DecodeCommandVersion(frame, f.wireVersion)
 		if err != nil {
 			return err
 		}
@@ -248,12 +258,12 @@ func (f *fixture) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		body, err := protocol.Encode(response, protocol.MaxFrameBytes)
+		message, err := fixtureMetadataReply(response, f.wireVersion, command.Operation)
 		if err != nil {
 			return err
 		}
 		reply, stop := context.WithTimeout(ctx, 5*time.Second)
-		err = received.ReplyControl(reply, protocol.Reply{Operation: command.Operation, Body: body}, protocol.ControlCompletion{ProcessBoot: f.peer.ProcessBoot(), Call: received.ControlCall(), Disposition: protocol.ControlSettled})
+		err = received.ReplyControl(reply, message, protocol.ControlCompletion{ProcessBoot: f.peer.ProcessBoot(), Call: received.ControlCall(), Disposition: protocol.ControlSettled})
 		stop()
 		if err != nil {
 			return err
@@ -263,6 +273,11 @@ func (f *fixture) run(ctx context.Context) error {
 
 func (f *fixture) response(ctx context.Context, command protocol.Command) (any, error) {
 	switch command.Operation {
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp:
+		if f.nativeRead == nil {
+			return nil, errors.New("unexpected Native read in fixture")
+		}
+		return f.nativeRead(command)
 	case protocol.ContextInspect:
 		return f.inspect(command)
 	case protocol.OriginBarrier:
@@ -279,7 +294,7 @@ func (f *fixture) response(ctx context.Context, command protocol.Command) (any, 
 		return f.readFile(ctx, command)
 	case protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel:
 		return nil, errors.New("fixture unexpectedly received a task control")
-	case protocol.FilesystemScopes, protocol.ListDirectory, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels:
+	case protocol.FilesystemScopes, protocol.ListDirectory, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.ReplyInteraction, protocol.SteerInteraction:
 		return nil, errors.New("fixture received an unsupported metadata control")
 	}
 	return nil, errors.New("fixture received an unknown operation")
@@ -387,3 +402,11 @@ var (
 	_ gateway.TargetedCapabilities = (*workspaces.Service)(nil)
 	_ workspaces.Store             = (*registry.Store)(nil)
 )
+
+func fixtureMetadataReply(response any, version int, operation protocol.Operation) (protocol.Reply, error) {
+	if failure, ok := response.(protocol.Failure); ok {
+		return protocol.Reply{Operation: operation, Error: &failure}, nil
+	}
+	body, err := protocol.EncodeReplyBody(response, version, operation)
+	return protocol.Reply{Operation: operation, Body: body}, err
+}

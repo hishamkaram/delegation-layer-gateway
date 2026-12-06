@@ -49,7 +49,7 @@ func (s *Service) observe(ctx context.Context, actor domain.Actor, id domain.Ope
 	if err != nil {
 		return view, err
 	}
-	observed, evidence, err := s.acceptObservation(ctx, actor, view.Correlation, transmission, reply, domain.TaskRead, "")
+	observed, evidence, err := s.acceptObservation(ctx, actor, view.Correlation, transmission, reply, domain.TaskRead, "", spec)
 	if err != nil {
 		return view, err
 	}

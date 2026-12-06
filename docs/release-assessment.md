@@ -1,5 +1,91 @@
 # Release assessment
 
+## Gateway 0.4.0 and Delegate 0.11.0 — 6 December 2026
+
+These versions prepare the reviewed Native-parity functionality and error
+corrections described below. The release metadata changes do not change protocol
+identifiers, execution policy or the tested runtime behavior. GitHub releases
+own publication status; source metadata does not establish deployment.
+
+Native retains the reviewed SDK7 dependency
+`v0.3.1-0.20261206001856-e9587160a6a4`. The Gateway archive tag
+`archive/sdk-native-parity-20261206` preserves that exact SDK source through
+squash merge and feature-branch deletion. Before Gateway publication, its
+acceptance pin is updated to the Native main squash commit. Native publication
+requires the exact successful main-CI distribution artifact and installation
+checks; Gateway publishes its
+reviewed versioned source after its final CI.
+
+The operator-selected live scope remains Codex and the recorded read/error
+acceptance. Seven-day Cloud usability remains **Unverified** as a separate
+follow-up. Publishing these versions does not upgrade Home, deploy the shared
+Gateway or include Office rollout.
+
+## Native parity verification — 6 December 2026
+
+The [current verification record](verification.md#december-6-codex-and-paired-source-verification)
+supersedes the pending-check status of the 4 December checkpoint below. Native
+`d39385d8` passed all 22 CI jobs and Gateway `3ca0e2a8` passed all three, including
+their Linux/macOS gates. Exact source linkage, integrated correction reviews,
+the independent evidence audit and Opus challenge completed their recorded
+scopes. New public-error regressions and guidance protect actionable failure
+reasons without inventing a capacity cause or turning a failed observation into
+a task failure.
+
+Codex execution and exact-session continuation succeeded through ChatGPT and
+Claude.ai on Home using the previously deployed Gateway/Home Native pair.
+Separate public-read acceptance using the final Native source on physical Home
+verified full file/result/log ranges, cursors, Arabic names, device access
+outside the workspace, explicit negative errors and the existing task's
+canonical closure. The newly created test resources were removed. The operator
+selected Codex only; another provider is not a prerequisite for that scoped
+claim. These results do not prove deployment of the final pair or erase the
+failed setup attempts and historical limits in the verification record.
+
+The operator approved moving
+[seven-day Cloud-login proof](cloud-login.md#acceptance-evidence) to a separate
+follow-up on 6 December. It remains unverified; the current release claims the
+recorded Codex and read/error acceptance. Other providers are outside this
+operator-selected acceptance scope. This is a scope decision, not a passing
+seven-day test.
+
+Final source publication must still follow the existing Native main-CI
+distribution-artifact contract; a successful PR build is not its publication
+artifact. A source release does not itself upgrade Home or deploy the shared
+Gateway. No Office rollout is included.
+
+## Native parity candidate — 4 December 2026
+
+The paired implementation changes Native and Gateway together: unrestricted
+new-profile filesystem/cwd access, explicit restricted mode, Native-owned
+Gateway execution defaults, full paged Native reads, current lifecycle facts,
+typed refresh failures and guarded interaction controls. Existing profiles keep
+their prior restriction unless explicitly changed. Unsupported unrestricted
+provider execution refuses before launch.
+
+This is not a release-readiness claim. The immutable SDK → Native → Gateway
+source pins, consumed-source comparison, full exact-head checks, paired-process
+acceptance and independent Sol/Opus/security/concurrency reviews must be recorded
+for this candidate. A separate test-with-evidence auditor and Opus challenger
+must examine actual code and evidence. Every substantiated in-scope finding,
+including low-severity findings, is fixed and independently rechecked before
+the two PR gates pass. CI/review findings re-enter that loop.
+
+Installed-provider, native macOS, multi-network and actual Cloud-client evidence
+remain distinct. Earlier recorded runs below do not validate changed defaults,
+new device paths or read/control contracts. No task timeout, connection closure
+or missing evidence may be counted as success or Native lifetime closure.
+
+The [verification record](verification.md#december-4-native-parity-implementation-checkpoint)
+tracks immutable SDK S5 / Native A7 linkage, failed historical gates and the
+successful 67.165-second local Linux parity journey. That journey verified full
+reads, both task closures, explicit offline errors with dated context, and
+revocation; it used two zero-paid read-only Pi fixture tasks. Final exact-head
+gates, integrated reviews and the separate Opus evidence challenge remain
+pending. Installed unrestricted-provider, interaction/continuation, native macOS
+journey and Cloud/network proof remain separate. Deployment and paid/live
+acceptance require the exact authorized environment and budget.
+
 ## Gateway 0.3.0 and Delegate 0.10.0 — 29 November 2026
 
 Gateway **0.3.0** pairs with Delegate **0.10.0** for explicit execution budgets.

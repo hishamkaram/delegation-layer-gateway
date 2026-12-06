@@ -1,8 +1,9 @@
 # Public integration contracts
 
-Status: Native-connect extension candidate, with negotiated WSS v1/v2 and
-Native public contract version 1. Extension engineering gates, live acceptance
-and final review remain pending; earlier MVP evidence does not cover it.
+Status: native-parity candidate, with negotiated WSS v1/v2/v3 and Native public
+contract version 1. Candidate engineering gates, independent review and paired
+process/live acceptance have distinct evidence requirements; earlier MVP evidence
+does not validate the candidate.
 Gateway must refuse execution readiness without the required version/features. No import of Delegate `internal/` packages or use of
 its private SSH server is allowed.
 
@@ -14,13 +15,46 @@ selects another installation automatically. The same minimum applies to
 historical task controls, without requiring the saved project directory to
 remain present. Capability checks do not establish provider or cloud acceptance.
 
+## Native parity and policy owners
+
+Native owns admission, execution permission, canonical paths, interaction,
+accepted outcomes and lifetime closure. Gateway owns authentication, routing,
+immutable operation correlation and dated observations. A queue state, a sent
+message or a cached result never establishes provider liveness or closure.
+
+The SDK profile store owns access `{mode, revision}` in profile schema 4.
+New profiles explicitly default to `unrestricted`; reconnecting without a mode
+preserves the committed policy. `workspaces` remains an explicit restriction.
+Ordinary migration of old schema-2/3 profiles preserves workspace restriction,
+including an empty approval list. Adoption is explicit through
+`delegate gateway access set unrestricted` or
+`delegate gateway access migrate --adopt-unrestricted`. Policy updates use the
+existing profile lock and expected revision; an unchanged mode keeps its revision.
+Installation upgrade does not adopt broader access.
+
+New preparation transports Native options version 2 with
+`default_policy: "gateway-v2"`. Native resolves omitted permission to
+`unrestricted`; an explicit permission remains exact. Local Native CLI defaults
+remain read-only. Requested/default-policy provenance and effective permission
+come from Native, including continuation inheritance. Legacy version-1 options
+keep their historical meaning. Budget remains independently explicit.
+Only providers with an actual supported full-access contract may accept the new
+mode. Unsupported permission fails before launch, without provider substitution
+or a narrower fallback. Codex uses `danger-full-access`; Claude permission bypass
+alone does not establish that its sandbox is disabled.
+
+Optional `native_options.interactive` requests a Native-supported interactive
+task. Native records the actual mode in its execution receipt/current facts;
+unsupported combinations refuse before launch. Continuations inherit the saved
+mode. Reply/steer do not create an interactive turn or a successor themselves.
+
 ## MCP tools
 
 | Tools | Required behavior |
 | --- | --- |
-| `list_devices`, `list_projects`, `get_capabilities` | Authorized paginated inventory and dated readiness; aliases only, no local paths |
+| `list_devices`, `list_projects`, `get_capabilities` | Authorized paginated inventory and dated readiness; Native path selection is typed, never shell input |
 | `list_workspaces` | Owned-device approved scopes plus Native automatic OS temporary scopes; no task or pin allocation |
-| `list_directory`, `read_file`, `inspect_git` | Scope-relative, bounded live directory pages, exact requested byte ranges and structural Git metadata; both task dispatch and read access required |
+| `list_directory`, `read_file`, `inspect_git` | Typed device or restricted-scope reads, bounded directory pages, exact byte ranges and structural Git metadata; both task dispatch and read access required |
 | `list_models` | Explicit dated Native model/effort discovery with content-bound pagination; advisory, never an allowlist |
 | `resolve_project` | Legacy durable alias compatibility; not needed for new scope-relative task preparation |
 | `prepare_dispatch` | New flow: stable client request ID, exact device, scope-relative selection and immutable Native option intent; persist operation/task identities before dispatch; no launch |
@@ -30,6 +64,10 @@ remain present. Capability checks do not establish provider or cloud acceptance.
 | `recover_admission` | Explicit dispatch authorization; only existing matching prepared work |
 | `collect_result`, `read_result_chunk` | Accepted descriptor, verified preview/range, length/digest and freshness; collection returns nonretryable `result_unavailable` for a fresh validated Native rejection |
 | `cancel_task` | Stable cancellation ID; requested stop is not confirmed termination |
+| `list_native_tasks`, `get_native_task`, `get_native_task_status` | Root-guarded local/attributed task history, immutable request/effective configuration and current Native facts; no adoption or launch |
+| `get_native_task_events`, `read_native_task_logs`, `read_native_task_result` | Bounded events and verified byte ranges with explicit cursors, descriptors and completion fields |
+| `read_native_catalog` | Closed read-only catalog of providers, capabilities, context, workspaces/checkpoints, teams and schedules; no generic command or repair |
+| `reply_to_task`, `steer_task` | Attributed-operation mutations with stable message IDs and exact immutable guards; read selectors confer no mutation authority |
 
 Schemas are strict and versioned. Model-supplied identity is not authentication.
 Operation handles are not bearer capabilities. User principal is validated
@@ -53,7 +91,25 @@ provider report. They are request-time authorization observations, independent
 of provider authentication and execution readiness. Later controls recheck
 authority; these fields cannot promise cleanup after expiry or revocation.
 
-### Scope-relative preparation
+### Device and restricted-scope preparation
+
+Unrestricted device selection uses version 2, `scope_id: "device-filesystem"`,
+`absolute_path` or canonical `absolute_path_base64`, and the current positive
+`access_revision`. Exactly one path representation is allowed. Native resolves
+normal account OS paths, including absolute symlinks and byte names; no approval
+for `/`, path cleaning or hidden filename exclusions substitute for this contract.
+Paths are at most 4,096 bytes and contain no NUL. Special files may be inspected;
+they do not become finite ordinary-file reads. Device task cwd requires the
+persisted `device-path-context-v1` root feature and supported explicit cutover.
+Compiled support alone does not establish root readiness.
+
+The connector checks committed access at decode, holds the profile lease through
+Native CLI Start, and checks again before the bounded transport handoff. Gateway
+checks current OAuth/device/grant authority before output. Later pages use current
+authority. Bytes already handed to the network cannot be retracted. Switching to
+`workspaces` blocks broader unsent work and new reads; previously sent tasks keep
+their immutable identity and remain observable/collectable/cancellable under
+current task authority, even after their cwd disappears.
 
 The new `prepare_dispatch` shape uses `request_id`, `device_id`, `selection`
 (`scope_id`, `relative_path`), `brief`, and `native_options`. Its provider is
@@ -127,13 +183,14 @@ task and brief identity. Recovery compares canonical persisted state.
 
 ### Compact intent and registry-loss recovery
 
-The candidate's version-4 binding commits a closed request kind (`dispatch` or
+The historical version-4 binding commits a closed request kind (`dispatch` or
 `continuation`), immutable owner/device/root/project/operation/task identities,
 the actual selected route, client request key, caller-input digest, and requested
 brief presence/digest. Continuation additionally commits the predecessor's
 operation, task, Native spec and request digest. Native stores this text as
 opaque immutable Origin evidence; Gateway alone interprets its canonical format.
-Historical version-2/version-3 request digests and absent-binding Origin bytes
+Version 5 adds the new device-path/default-policy intent without rewriting
+version-4 bindings. Historical version-2/version-3 request digests and absent-binding Origin bytes
 remain unchanged. This executable capability does not add a root-wide migration.
 
 The raw requested execution options stay in the retained Gateway request body;
@@ -191,13 +248,76 @@ environment or raw error belongs in this projection.
 
 Actual CLI context tokens stay connector-local. WSS context guards are
 `ctx1_` plus SHA-256 of those tokens. The connector validates local CLI receipts
-then normalizes their bindings; remote arguments never become local paths.
+then normalizes their bindings. Typed device path fields are requested data;
+callers cannot select a different Native state root or supply guard tokens.
+
+### Current facts, reads and control failures
+
+`status --observe-only` supplies attributed current facts; `resolve` remains
+passive. `task-read` selects a task by the profile-selected root guard and task
+ID, without forging an Origin or creating a Gateway operation. Known attributed
+tasks retain their original per-operation authorization. `native-read` invokes a
+closed public owner inventory. Neither read path launches, resumes, repairs,
+signals or publishes task evidence. Connector-local guard tokens and Origin
+bindings are not public catalog fields; requested paths/content remain intact.
+
+Root-local history includes attributed tasks. Each known-attributed row retains
+its original operation authority, checked after the private Native read and again
+at the public output gate. A denied row rejects the whole page explicitly; no
+silent filtering or unauthorized snapshot is returned. The list operation itself
+requires current owned-device/root read authority before Native Start.
+
+Current facts separate admission, queue observation, historical provider activity,
+interaction, execution permission, continuation eligibility, requested stops,
+accepted outcome and canonical closure. A result may be available while cleanup
+is still unclosed. `dispatch_task` confirms Native admission using these facts;
+repeating confirmation never creates another send.
+
+The original Native dimensions retain their separate meanings:
+
+| Dimension | Values and meaning |
+| --- | --- |
+| Admission | `unknown`: admission has not been established; `not-admitted`: Native established that this task is not admitted; `admitted`: Native accepted the task |
+| Liveness | `undetermined`: execution liveness has not been established; `running`: Native has matching running evidence; `ended`: Native has matching ended evidence |
+| Publication | `unknown`: publication has not been established; `pending`: publication is unfinished; `committed`: a validated accepted outcome is available; `rejected`: Native rejected the evidence |
+
+Permanent refusal remains a separate Native fact; a missing task or failed
+refresh cannot establish it. Queue observations, historical provider activity
+and the provider-liveness field are shown as their own dated evidence. Admission and a running queue row do not
+prove the provider is currently running. A refresh error never replaces these
+facts with a fabricated task failure or proves that the task stopped.
+
+A failed refresh returns a control error with safe component/stage/reason,
+retry semantics and next action. An independently validated older observation
+may appear inside that error with its own time and stale marker, only after
+current authorization. It is not fresh success data. Revoked authority gets no
+snapshot. Known task failure is observation data. Unknown failures default to
+stop-and-report, never an unexplained retryable `unknown` task state.
+
+`error.last_observation` retains the existing Gateway operation snapshot shape.
+Separately, `error.native_observation` can carry independently validated accepted
+Native facts learned during the failed refresh. It includes device/task identity,
+the actual operation ID when one exists, the spec digest, `refresh_failed: true`,
+Native observation time and facts. It creates no Gateway operation for a local
+task and does not update the lifecycle cache from a partial refresh. Both forms
+pass current source/root/connection and caller authorization before output; neither
+exposes connector-local guard tokens or proves execution closure.
+
+History exposes `next_cursor`, `eof`, `complete` and scan progress; EOF alone does
+not establish a complete scan when Native reports incompleteness. Logs distinguish
+the observed file end from sealing. Files/results/logs use at most 64 KiB decoded
+pages; follow cursors/offsets to EOF, retaining version/descriptor checks. No first
+page may be described as the entire payload. Native-read catalog surfaces are
+gated individually; an unrelated missing history feature does not disable file
+reads.
 
 ## WSS protocol
 
-Negotiated subprotocols: `delegate-gateway.v1` and `delegate-gateway.v2`.
+Negotiated subprotocols: `delegate-gateway.v1`, `delegate-gateway.v2` and
+`delegate-gateway.v3`.
 A session validates every frame against its negotiated version; v2 is not
-accepted under v1. Native public-contract compatibility remains version 1,
+accepted under v1. V3 additions cannot be accepted under v1/v2.
+Native public-contract compatibility remains version 1,
 independent of wire version. Envelope fields: `version`, `type`,
 `request_id`, `connection_generation`, optional `operation_id`, `ttl_ms`, `payload`.
 Use tagged strict payloads, one reader and bounded writers; compression is off.
@@ -218,6 +338,14 @@ and metadata operations retain their supported safe Native error codes/stages.
 Recovery-only credentials cannot admit, resume or reopen. Admin operations are
 never MCP-callable. Superseded generations and stale completeness receipts fail
 closed.
+
+V3 adds typed device selectors, `native_task_read`, `native_catalog_read`,
+`reply_interaction`, `steer_interaction` and current Native facts/control errors.
+`context inspect --include-native-features` appends executable features to the
+existing `connector.features`; flagless legacy output is unchanged. An older
+binary rejecting that flag produces an incompatible-binary error, without a
+flag-stripping retry. Every read feature and persisted root requirement is
+checked independently.
 
 Within its protected control owner, `fence_absent` first performs a guarded
 passive lookup. Complete matching existing evidence returns without acquiring
@@ -241,8 +369,10 @@ same protected permit through actual Wait and cleanup.
 ## Owner enrollment and project pins
 
 The optional public descriptor at `/.well-known/delegation-gateway` advertises
-configured HTTPS issuer/resource/enrollment URLs, the same-host device WSS URL,
-device CA and supported wires. `/v1/self/enroll` requires verified device-enroll
+configured HTTPS issuer/resource/enrollment URLs, the same-host device WSS URL
+and device CA. Its schema-1 wire list and capability tokens retain the legacy
+bootstrap baseline because existing profiles pin the complete descriptor. The
+device socket independently negotiates newer WSS versions, including v3. `/v1/self/enroll` requires verified device-enroll
 scope plus current Registry eligibility; `/v1/self/devices/revoke` requires
 device-manage scope and exact ownership. Enrollment request replay is bound to
 the first owner and CSR/key/selection, and replacement requires the expected
@@ -272,7 +402,13 @@ See [wire validation](../internal/protocol/workspace.go),
 
 | Limit | Default |
 | --- | --- |
-| UTF-8 brief / encoded frame or HTTP body | 256 KiB / 1 MiB; validate both before possible-send |
+| UTF-8 brief / HTTP request body | 256 KiB / 1 MiB; validate both before possible-send |
+| Legacy encoded frame / v3 encoded read-response frame | 1 MiB / 8 MiB; request and protected-control bounds stay unchanged |
+| V3 typed read-response body | 4 MiB; overflow is explicit, never a partial success |
+| Legacy retained transport queues | 1 MiB/device and 8 MiB aggregate legacy subquota |
+| V3 retained transport queues | 16 MiB/device, within 64 MiB combined legacy/v3 aggregate; cancellation/fence reserves remain protected |
+| V3 active receive-buffer capacity | Separate 64 MiB aggregate, charged before allocation/growth and released after parse/route/error/cancellation |
+| MCP serialized-response charge | Separate 256 MiB aggregate per Adapter, retained through HTTP response completion; projection and SDK framing are charged before serialization |
 | Workspace inventory / retained local project pins | 100 workspaces; 1,024 pins including tombstones, also bounded to 4 MiB encoded pin data; no eviction |
 | Gateway durable resolution requests | 1,024/device, including pending requests; a capacity observation reserves no slot |
 | Result chunk | 64 KiB, full-payload verification before returning bytes |
@@ -281,6 +417,74 @@ See [wire validation](../internal/protocol/workspace.go),
 | Whole-payload scan consumers | Every task control, including admit, resolve, resume, status, collect, cancel and result reads: 1/device, 4 global; ordinary controls may use 3, one slot is reserved for cancel/fence |
 | Connector acceptance queue TTL / default scan deadline | 30 seconds / 30 seconds |
 | Draft expiry / correlation retention | 15 minutes / indefinite for possibly-sent identities |
+
+Queue and ingress quotas cover encoded storage, up to 128 MiB combined logical
+storage; decoded DTOs, retained observations, WebSocket/library buffers and Go
+allocator overhead are separate. A reader does not reserve the maximum frame
+size while idle. Growth accounts for both old and new buffers until copying
+finishes. Capacity failure may close a connection; it never proves absence,
+closure or permission to replay a possibly sent Native request.
+
+### Capacity refusal meaning
+
+`resource_limit` remains the compatible error code. Qualified v3 failures name
+the owning `component`, the failed `stage`, and a closed `reason_code` observed
+at the denial site. A reason identifies a failed check; it does not assert that
+every other pool was available. Limits and acquisition/release policy are
+unchanged.
+
+The [capacity presentation catalog](../internal/mcpadapter/capacity_presentation.go)
+maintains the fixed explanation and default action for each recognized reason.
+The owning denial site supplies the reason; this catalog does not infer a cause.
+
+| Failure | Meaning and action |
+| --- | --- |
+| Gateway routing occupancy | A routing permit or whole-payload scan slot is occupied. Follow `retry_later` with the same retained identity. |
+| Gateway transport occupancy | A connection slot, transport job/correlation, queued/receive-byte budget or write queue refused work. Follow the supplied same-identity action. |
+| Connector occupancy or closing intake | A local control/scan/admission/resolution slot or intake lane refused the control, or intake is closing. Closing is reported separately from a full queue. |
+| Fixed request, reply or capture size | The current message exceeded a fixed bound. This is nonretryable as transient occupancy; inspect the applicable size limit rather than waiting for a slot. |
+| Connector temporary storage | The local temporary-storage operation failed. Follow `inspect_local_storage`; the reason does not assert disk pressure or permissions. |
+| Connector-reported project budget | A dated connector report has reached its pin-record or encoded-byte limit. Follow `inspect_project_budget` by reading the dated `project_budget` from `list_workspaces`; this is not a current reservation or a task-admission fact. |
+| Unattributed capacity | The source did not supply the precise condition. Preserve its retryability and action; do not infer a pool, OS memory pressure or a retry delay. |
+
+The current MCP projection uses `capacity_unattributed` for an unqualified
+capacity refusal and leaves an unreported remote component absent. Older
+Gateways can retain the generic `capacity_unavailable` presentation. Missing
+legacy metadata is not evidence that Gateway routing, transport or the device
+caused the failure. V1/v2 keep their existing metadata and operation-specific
+stage projection; v3 carries the qualified fields. Valid supplied future reason
+fields are preserved without inventing their meaning.
+
+A supplied reason that this version does not recognize is described as
+unrecognized, rather than absent. Known reason text cannot add retry advice to a
+supplied nonretryable failure; an explicit peer next action remains authoritative.
+
+Permanent unqualified size failure never receives `retry_later`. Existing
+serialized-response-budget and operation-list paging actions retain their
+specific meanings. No owner supplies a trustworthy wait duration here, so no
+retry-after value is synthesized. The HTTP rate limiter's separate advice does
+not establish a tool-capacity retry delay.
+
+Independent joined cleanup, storage or context faults do not acquire a clean
+capacity reason. The existing strict single-cause classification remains in
+force. Error text and explanations are fixed; no raw causes, paths, counts,
+device IDs or OS-pressure claims are exposed as diagnostic detail.
+
+A failed refresh keeps its operation identity and independently authorized
+dated `last_observation`. Its stale flag and age remain unchanged. The error's
+`next_action` governs the failed control; an action inside the old observation
+does not replace it. A later successful read or closing applications does not
+identify the earlier cause. No capacity error creates a replacement task or
+establishes execution failure, publication or canonical closure.
+
+The MCP SDK emits both structured JSON and text. Its HTML escaping can expand
+each copy: one valid near-4-MiB projection produced 46,392,610 serialized bytes.
+The response budget is independent of WSS queue/ingress limits. It includes a
+conservative projection charge and HTTP/JSON-RPC framing, including an echoed
+large request ID, before SDK serialization. Capacity pressure returns an explicit
+error; it never lowers the Native content limit or authorizes another task send.
+Encoded response charge is not a bound on decoded DTOs, temporary copies, SDK
+metadata or total Go heap.
 
 The scan ceiling is tighter than the outer control ceiling: at most three
 ordinary task controls run fleet-wide. Cancel/fence uses a separate fixed one-slot global scan pool; ordinary work

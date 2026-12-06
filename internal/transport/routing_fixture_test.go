@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,7 @@ func (routingAdmin) AuthorizeAdmin(ctx context.Context) error { return ctx.Err()
 // Real SQLite routing/credential authority and real mTLS. The fixture does not
 // run Delegate or prove MCP grants/provider compatibility.
 type routedFixture struct {
+	lifetime    context.Context
 	gateway     domain.GatewayID
 	path        string
 	store       *registry.Store
@@ -49,6 +51,9 @@ func newRoutedFixture(t *testing.T) *routedFixture {
 
 func routedFixtureOptions(t *testing.T, decorate func(RoutingAuthority) RoutingAuthority, recovery bool) *routedFixture {
 	t.Helper()
+	// Cancel last, after explicit session/Hub joins and store/lease cleanup.
+	lifetime, cancelLifetime := context.WithCancel(context.WithoutCancel(t.Context()))
+	t.Cleanup(cancelLifetime)
 	now := time.Now().UTC().Truncate(time.Second)
 	path := filepath.Join(t.TempDir(), "registry.sqlite")
 	lease, leaseErr := instance.Acquire(path + ".lock")
@@ -79,7 +84,7 @@ func routedFixtureOptions(t *testing.T, decorate func(RoutingAuthority) RoutingA
 	if decorate != nil {
 		authority = decorate(store)
 	}
-	hub, hubErr := newTestHub(t, t.Context(), Config{GatewayID: generatedID, BootEpoch: "boot-one", Routing: authority}, store, ownedClock.now)
+	hub, hubErr := newTestHub(t, lifetime, Config{GatewayID: generatedID, BootEpoch: "boot-one", Routing: authority}, store, ownedClock.now)
 	if hubErr != nil {
 		t.Fatal(hubErr)
 	}
@@ -104,7 +109,7 @@ func routedFixtureOptions(t *testing.T, decorate func(RoutingAuthority) RoutingA
 	owned.TLSClientConfig.Certificates = []tls.Certificate{certificate}
 	client.Transport = owned
 	t.Cleanup(owned.CloseIdleConnections)
-	return &routedFixture{gateway: generatedID, path: path, store: store, hub: hub, server: server, http: &client, certificate: certificate.Leaf, credential: ref, clock: ownedClock}
+	return &routedFixture{lifetime: lifetime, gateway: generatedID, path: path, store: store, hub: hub, server: server, http: &client, certificate: certificate.Leaf, credential: ref, clock: ownedClock}
 }
 
 func issueRoutingCredential(t *testing.T, store *registry.Store, now time.Time, recovery bool) (*x509.Certificate, tls.Certificate, domain.CredentialRef) {
@@ -204,7 +209,7 @@ func (p *censusPeer) Acknowledge(ctx context.Context, ack protocol.ControlInvent
 
 func (f *routedFixture) dial(t *testing.T, p ConnectorRouting) *Client {
 	t.Helper()
-	client, dialErr := Dial(t.Context(), ClientConfig{URL: "wss" + strings.TrimPrefix(f.server.URL, "https"), GatewayID: f.gateway, Certificate: f.certificate, Capabilities: protocol.CapabilityReport{ObservedAt: f.clock.now()}, Routing: p}, f.http, f.clock.now)
+	client, dialErr := Dial(f.lifetime, ClientConfig{URL: "wss" + strings.TrimPrefix(f.server.URL, "https"), GatewayID: f.gateway, Certificate: f.certificate, Capabilities: protocol.CapabilityReport{ObservedAt: f.clock.now()}, Routing: p}, f.http, f.clock.now)
 	if dialErr != nil {
 		t.Fatal(dialErr)
 	}
@@ -219,6 +224,54 @@ func (f *routedFixture) dial(t *testing.T, p ConnectorRouting) *Client {
 		t.Fatal(readyErr)
 	}
 	return client
+}
+
+func TestRoutedFixtureLifetimeSurvivesTestContextUntilOrderedCleanup(t *testing.T) {
+	var f *routedFixture
+	var client *Client
+	var inbound *session
+	t.Run("owned child", func(t *testing.T) {
+		f = newRoutedFixture(t)
+		client = f.dial(t, newCensusPeer())
+		var err error
+		inbound, err = f.hub.current("device-one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		testContext := t.Context()
+		// Registered last, this observes automatic test cancellation before
+		// the fixture's designated client/server/Hub close callbacks run.
+		t.Cleanup(func() {
+			if !errors.Is(testContext.Err(), context.Canceled) {
+				t.Error("regression did not reach the automatic test-cancellation boundary")
+			}
+			if err := f.hub.ctx.Err(); err != nil {
+				t.Error("routed fixture Hub lifetime canceled before its designated close", err)
+			}
+			if err := client.session.parent.Err(); err != nil {
+				t.Error("routed fixture client lifetime canceled before its designated close", err)
+			}
+		})
+	})
+	if f == nil || client == nil || inbound == nil {
+		t.Fatal("routed fixture setup did not complete")
+	}
+	for _, done := range []<-chan struct{}{client.session.done, inbound.done} {
+		select {
+		case <-done:
+		default:
+			t.Fatal("child cleanup returned before an owned routed session joined")
+		}
+	}
+	f.hub.mu.Lock()
+	closed, remaining := f.hub.closed, len(f.hub.sessions)
+	f.hub.mu.Unlock()
+	if !closed || remaining != 0 {
+		t.Fatal("child cleanup left the routed Hub open or retained a session")
+	}
+	if !errors.Is(client.session.parent.Err(), context.Canceled) {
+		t.Fatal("routed fixture lifetime was not canceled after the owned close/join callbacks")
+	}
 }
 
 func (f *routedFixture) prepare(t *testing.T, frame protocol.Frame) *Reservation {

@@ -22,6 +22,7 @@ type NativeProviderCapability struct {
 	RequiredOptions  []string `json:"required_options,omitempty"`
 	Continuation     string   `json:"continuation"`
 	Authentication   string   `json:"authentication"`
+	ByteCwd          bool     `json:"byte_cwd,omitempty"`
 }
 
 // SelectionObservation is advisory dated Native metadata. It never authorizes
@@ -35,6 +36,7 @@ type SelectionObservation struct {
 	Features            []string                   `json:"features"`
 	Providers           []NativeProviderCapability `json:"providers"`
 	ObservedAt          time.Time                  `json:"observed_at"`
+	DevicePath          DevicePathConstraint       `json:"device_path,omitzero"`
 }
 
 func (r SelectionObservation) ValidateFor(request SelectionRequest) error {
@@ -57,6 +59,17 @@ func (r SelectionObservation) validateHeader(request SelectionRequest) error {
 		return ErrInvalid
 	}
 	if r.WorkspaceGuard != "" && !guardToken(r.WorkspaceGuard) {
+		return ErrInvalid
+	}
+	return r.validateSelectionConstraint(request)
+}
+
+func (r SelectionObservation) validateSelectionConstraint(request SelectionRequest) error {
+	if request.Selection.Device() {
+		if r.DevicePath.Validate() != nil || r.WorkspaceGuard != "" {
+			return ErrInvalid
+		}
+	} else if r.DevicePath != (DevicePathConstraint{}) {
 		return ErrInvalid
 	}
 	return nil

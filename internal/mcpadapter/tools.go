@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
@@ -18,8 +19,8 @@ func (a *Adapter) registerTools() error {
 	return errors.Join(
 		register(a, "list_devices", "List authorized devices. Online, Delegate compatibility, and provider authentication are separate dated facts.", inventory, read, a.devices),
 		register(a, "list_projects", "List authorized historical project handles on the explicit device. These handles are not filesystem discovery; use list_workspaces and list_directory to find new work.", inventory, read, a.projects),
-		register(a, "get_capabilities", "Inspect dated Native provider modes, options, required inputs and continuation support for an explicit device and scope selection. Discovery is advisory; Native owns defaults and validates requests. Legacy project_alias remains supported.", inventory, read, a.capabilities),
-		register(a, "prepare_dispatch", "Prepare immutable work with an explicit device, selection {scope_id, relative_path}, stable request_id and native_options. Every new preparation requires an explicit budget: positive duration or unlimited. Other omitted options retain Native defaults. Starts nothing. Reuse the same request_id after uncertainty; retain the returned operation ID before confirming. Legacy project_alias inputs must not be mixed with selection inputs.", dispatch, toolHints{}, a.prepare),
+		register(a, "get_capabilities", "Discover dated profile access mode/revision with device_id alone, before selecting any path. Supply a selection to inspect Native provider modes, options, required inputs and continuation support. Discovery is advisory; Native owns defaults and validates requests. Legacy project_alias remains supported.", inventory, read, a.capabilities),
+		register(a, "prepare_dispatch", "Prepare immutable work with an explicit device, an absolute device path or scope-relative selection, stable request_id and native_options. Every new preparation requires an explicit budget: positive duration or unlimited. Other omitted options retain Native defaults. Starts nothing. Reuse the same request_id after uncertainty; retain the returned operation ID before confirming. Legacy project_alias inputs must not be mixed with selection inputs.", dispatch, toolHints{}, a.prepare),
 		register(a, "prepare_continuation", "Prepare a follow-up from a saved predecessor_operation_id with an explicit device_id and stable request_id. Omit selection to reuse its captured project, omit brief to inherit Native's saved bytes, and supply overrides.budget explicitly as a positive duration or unlimited for every new turn. Other omitted overrides inherit Native options. Only budget, model, effort and output_silence_timeout may be overridden. Starts nothing and reveals no task results. Reuse the identical request_id after uncertainty; retain the returned successor operation ID and confirm it with dispatch_task.", dispatch, toolHints{Idempotent: true}, a.prepareContinuation),
 		register(a, "dispatch_task", "Confirm an existing prepared operation. Reuse its handle after retries; an unknown admission never authorizes a replacement task.", dispatch, execute, a.dispatch),
 		register(a, "list_operations", "Recover authorized operation handles without briefs. Dispatch-only access lists drafts; task-read access permits current authorized observations.", []domain.Scope{domain.TaskRead, domain.TaskDispatch}, read, a.operations),
@@ -42,7 +43,7 @@ func (a *Adapter) prepare(ctx context.Context, actor domain.Actor, input Prepare
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{OperationID: string(prepared.Correlation.Operation), TaskID: string(prepared.Correlation.Task), ExpiresAt: prepared.ExpiresAt}, nil
+	return projectPrepared(prepared)
 }
 
 func selection(value *string) domain.Selection {
@@ -54,27 +55,37 @@ func selection(value *string) domain.Selection {
 
 func (a *Adapter) dispatch(ctx context.Context, actor domain.Actor, input OperationInput) (Operation, error) {
 	result, err := a.options.Operations.Dispatch(ctx, actor, domain.OperationID(input.OperationID))
-	return publicOperation(result.Operation), err
+	value := publicOperation(result.Operation, a.options.Now())
+	value.NewSend, value.AdmissionConfirmation = result.NewSend, result.AdmissionConfirmation
+	if result.AdmissionConfirmation.Confirmed {
+		value.State = "admission_confirmed"
+		value.Explanation = "Native confirmed admission at admission_confirmation.observed_at; this response contains no current task facts."
+		value.NextAction = "get_task_status"
+	}
+	value.responseScope = domain.TaskDispatch
+	return value, err
 }
 
 func (a *Adapter) resolve(ctx context.Context, actor domain.Actor, input OperationInput) (Operation, error) {
 	view, err := a.options.Operations.Resolve(ctx, actor, domain.OperationID(input.OperationID))
-	return publicOperation(view), err
+	return publicOperation(view, a.options.Now()), err
 }
 
 func (a *Adapter) status(ctx context.Context, actor domain.Actor, input OperationInput) (Operation, error) {
 	view, err := a.options.Operations.Status(ctx, actor, domain.OperationID(input.OperationID))
-	return publicOperation(view), err
+	return publicOperation(view, a.options.Now()), err
 }
 
 func (a *Adapter) recover(ctx context.Context, actor domain.Actor, input OperationInput) (Operation, error) {
 	view, err := a.options.Operations.Recover(ctx, actor, domain.OperationID(input.OperationID))
-	return publicOperation(view), err
+	value := publicOperation(view, a.options.Now())
+	value.responseScope = domain.TaskDispatch
+	return value, err
 }
 
 func (a *Adapter) collect(ctx context.Context, actor domain.Actor, input OperationInput) (Operation, error) {
 	view, err := a.options.Operations.Collect(ctx, actor, domain.OperationID(input.OperationID))
-	return publicOperation(view), err
+	return publicOperation(view, a.options.Now()), err
 }
 
 func (a *Adapter) cancel(ctx context.Context, actor domain.Actor, input CancelInput) (Cancellation, error) {
@@ -93,18 +104,38 @@ func (a *Adapter) operations(ctx context.Context, actor domain.Actor, input Page
 	}
 	result := OperationPage{Operations: make([]Operation, 0, len(page.Items)), NextCursor: string(page.Next)}
 	for _, operation := range page.Items {
-		result.Operations = append(result.Operations, publicOperation(operation))
+		value := publicOperation(operation, a.options.Now())
+		if !actor.Scopes.Has(domain.TaskRead) {
+			value.responseScope = domain.TaskDispatch
+		}
+		result.Operations = append(result.Operations, value)
 	}
 	return result, nil
 }
 
-func publicOperation(view domain.OperationView) Operation {
+func publicOperation(view domain.OperationView, now ...time.Time) Operation {
 	result := Operation{OperationID: string(view.Correlation.Operation), TaskID: string(view.Correlation.Task), DeviceID: string(view.Correlation.Destination.Device), ProjectAlias: string(view.Correlation.Destination.Project), Delivery: string(view.Delivery), CreatedAt: view.CreatedAt, ExpiresAt: view.ExpiresAt, Reserved: view.Reserved, CancellationID: string(view.Cancellation)}
+	if view.Delivery.Validate() != nil {
+		result.invalidEvidence = true
+		return result
+	}
+	if view.Observation != nil && view.Observation.Validate(view.Observation.ObservedAt) != nil {
+		result.invalidEvidence = true
+		return result
+	}
+	correlation := view.Correlation
+	result.correlation, result.responseScope = &correlation, domain.TaskRead
+	result.State, result.Explanation, result.NextAction = operationPresentation(view)
 	if view.Observation == nil {
 		return result
 	}
 	observation := view.Observation
-	result.Observation = &Observation{Kind: string(observation.Kind), ObservedAt: observation.ObservedAt, ClosurePending: string(observation.ClosurePending)}
+	result.Observation = publicObservation(*observation)
+	if len(now) == 1 && !now[0].Before(observation.ObservedAt) {
+		age := int64(now[0].Sub(observation.ObservedAt) / time.Second)
+		result.Observation.AgeSeconds = &age
+	}
+	result.AdmissionConfirmation = observation.AdmissionConfirmation()
 	if observation.Result != nil {
 		result.Observation.Result = &protocol.Descriptor{SHA256: hex.EncodeToString(observation.Result.Digest[:]), Length: observation.Result.Bytes}
 	}

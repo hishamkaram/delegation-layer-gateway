@@ -112,8 +112,12 @@ func (r *reservation) Await(ctx context.Context) (protocol.Reply, error) {
 	if err != nil {
 		return protocol.Reply{}, publicError(err)
 	}
+	return decodeControlReply(frame)
+}
+
+func decodeControlReply(frame protocol.Frame) (protocol.Reply, error) {
 	var response protocol.ControlResponse
-	if frame.Type != protocol.Response || protocol.DecodeStrict(frame.Payload, &response, protocol.MaxFrameBytes) != nil || response.ValidateVersion(frame.Version) != nil {
+	if frame.Type != protocol.Response || protocol.DecodeStrictVersion(frame.Payload, &response, protocol.ResponsePayloadLimit(frame.Version), frame.Version) != nil || response.ValidateVersion(frame.Version) != nil {
 		return protocol.Reply{}, domain.Reject(domain.EvidenceInvalid)
 	}
 	return response.Reply, nil
@@ -127,29 +131,48 @@ func publicError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if transport.IsProtocolSizeError(err) {
+		return protocol.ErrTooLarge
+	}
+	cause := err
+	if errors.Is(err, transport.ErrCapacity) || errors.Is(err, protocol.ErrTooLarge) {
+		cause = gateway.SoleError(err)
+		if detail := transportCapacityFailure(cause); detail != nil {
+			return detail
+		}
+	}
 	code := "protocol_error"
 	retry := false
 	switch {
-	case errors.Is(err, protocol.ErrTooLarge):
-		return protocol.ErrTooLarge
-	case errors.Is(err, transport.ErrOffline):
+	case errors.Is(cause, protocol.ErrTooLarge):
+		return cause
+	case errors.Is(cause, transport.ErrOffline):
 		code = "device_offline"
 		retry = true
-	case errors.Is(err, transport.ErrNotReady):
+	case errors.Is(cause, transport.ErrNotReady):
 		code = "device_not_ready"
 		retry = true
-	case errors.Is(err, transport.ErrCapacity):
+	case errors.Is(cause, transport.ErrCapacity):
 		code = "resource_limit"
 		retry = true
-	case errors.Is(err, transport.ErrExpired), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(cause, transport.ErrExpired), errors.Is(cause, context.DeadlineExceeded):
 		code = "timeout"
 		retry = true
-	case errors.Is(err, transport.ErrForbidden):
+	case errors.Is(cause, transport.ErrForbidden):
 		code = "forbidden"
-	case errors.Is(err, transport.ErrConflict):
+	case errors.Is(cause, transport.ErrConflict):
 		code = "conflict"
-	case errors.Is(err, context.Canceled):
+	case errors.Is(cause, context.Canceled):
 		return context.Canceled
 	}
 	return &gateway.RemoteError{Failure: protocol.Failure{Code: code, Retryable: retry}}
+}
+
+// The caller has already checked the capacity/size marker and sole owner graph.
+func transportCapacityFailure(cause error) *gateway.RemoteError {
+	var detail *transport.CapacityError
+	if errors.As(cause, &detail) && detail != nil && detail.ReasonCode() != "" {
+		return &gateway.RemoteError{Failure: protocol.Failure{Code: "resource_limit", Component: "gateway", Stage: "transport", ReasonCode: detail.ReasonCode(), Retryable: true, NextAction: "retry_later"}}
+	}
+	return nil
 }

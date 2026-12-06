@@ -2,4 +2,4 @@
 package appversion
 
 // Current is the software version advertised by public Gateway interfaces.
-const Current = "0.3.0"
+const Current = "0.4.0"

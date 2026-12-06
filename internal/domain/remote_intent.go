@@ -12,7 +12,14 @@ import (
 	"unicode/utf8"
 )
 
-const CompactRequestVersion = 4
+const (
+	CompactRequestVersion      = 4
+	NativeParityRequestVersion = 5
+)
+
+func CompactVersion(version int) bool {
+	return version == CompactRequestVersion || version == NativeParityRequestVersion
+}
 
 type RequestKind string
 
@@ -26,6 +33,8 @@ type InputFormat string
 const (
 	DispatchInputV1     InputFormat = "dispatch-v1"
 	ContinuationInputV1 InputFormat = "continuation-v1"
+	DispatchInputV2     InputFormat = "dispatch-v2"
+	ContinuationInputV2 InputFormat = "continuation-v2"
 )
 
 // RequestSelector freezes the original dispatch fingerprint's selector encoding.
@@ -34,6 +43,10 @@ type RequestSelector struct {
 	ScopeID            string `json:"scope_id"`
 	RelativePath       string `json:"relative_path,omitempty"`
 	RelativePathBase64 string `json:"relative_path_base64,omitempty"`
+	Version            int    `json:"version,omitempty"`
+	AbsolutePath       string `json:"absolute_path,omitempty"`
+	AbsolutePathBase64 string `json:"absolute_path_base64,omitempty"`
+	AccessRevision     uint64 `json:"access_revision,omitempty"`
 }
 
 type frozenRequestSelector struct {
@@ -174,7 +187,7 @@ func legacyRequestBindingDigest(c Correlation, options ExecutionOptions, brief D
 // DispatchInputDigestV1 preserves json.Marshal's original field order, HTML
 // escaping and digest-array representation. It does not normalize selectors.
 func DispatchInputDigestV1(device DeviceID, selection RequestSelector, options ExecutionOptions, brief Digest) (Digest, error) {
-	if CredentialToken(string(device)) != nil || validFingerprintSelector(selection) != nil || options.Validate() != nil || brief.Validate() != nil {
+	if CredentialToken(string(device)) != nil || validFingerprintSelector(selection) != nil || options.Native.Version > 1 || options.Validate() != nil || brief.Validate() != nil {
 		return Digest{}, ErrInvalid
 	}
 	encoded, err := json.Marshal(struct {
@@ -182,7 +195,7 @@ func DispatchInputDigestV1(device DeviceID, selection RequestSelector, options E
 		Selection frozenRequestSelector
 		Options   frozenExecutionOptions
 		Brief     [32]byte
-	}{string(device), frozenRequestSelector(selection), freezeOptions(options), [32]byte(brief)})
+	}{string(device), frozenRequestSelector{selection.ScopeID, selection.RelativePath, selection.RelativePathBase64}, freezeOptions(options), [32]byte(brief)})
 	if err != nil {
 		return Digest{}, ErrInvalid
 	}
@@ -213,7 +226,7 @@ func ContinuationInputDigestV1(device DeviceID, predecessor OperationID, selecti
 		Overrides         frozenContinuationOverrides
 		BriefPresent      bool
 		Brief             [32]byte
-	}{1, string(RequestKindContinuation), string(device), string(predecessor), frozenRequestSelector(selection), explicit, frozenContinuationOverrides(overrides), briefPresent, [32]byte(brief)})
+	}{1, string(RequestKindContinuation), string(device), string(predecessor), frozenRequestSelector{selection.ScopeID, selection.RelativePath, selection.RelativePathBase64}, explicit, frozenContinuationOverrides(overrides), briefPresent, [32]byte(brief)})
 	if err != nil {
 		return Digest{}, ErrInvalid
 	}
@@ -228,6 +241,9 @@ func validCompactSelector(s RequestSelector) error {
 }
 
 func validFingerprintSelector(s RequestSelector) error {
+	if s.Version != 0 || s.ScopeID == DeviceFilesystemScope || s.AbsolutePath != "" || s.AbsolutePathBase64 != "" || s.AccessRevision != 0 {
+		return ErrInvalid
+	}
 	if Token(s.ScopeID) != nil || s.RelativePath != "" && s.RelativePathBase64 != "" {
 		return ErrInvalid
 	}
@@ -273,6 +289,9 @@ func validRequestedBrief(present bool, digest Digest) error {
 }
 
 func validateRequestVersion(c Correlation) error {
+	if c.RequestVersion == NativeParityRequestVersion {
+		return validateParityRequest(c)
+	}
 	if c.RequestVersion == 0 {
 		return validateLegacyRequestFields(c)
 	}
@@ -331,6 +350,9 @@ func compactRequestDigest(c Correlation, r FrozenRequest) (Digest, error) {
 }
 
 func compactInputDigest(c Correlation, r FrozenRequest, brief Digest) (Digest, error) {
+	if c.RequestVersion == NativeParityRequestVersion {
+		return parityInputDigest(c, r, brief)
+	}
 	selection := RequestSelector{ScopeID: c.Route.ScopeID, RelativePath: c.Route.RelativePath}
 	switch c.Kind {
 	case RequestKindDispatch:
@@ -396,6 +418,9 @@ type compactBinding struct {
 // BuildOriginBinding is the single v4 preimage builder. RequestDigest is excluded
 // deliberately, so a caller can compute the digest before publishing correlation.
 func BuildOriginBinding(c Correlation) (string, error) {
+	if c.RequestVersion == NativeParityRequestVersion {
+		return buildParityBinding(c)
+	}
 	if c.RequestVersion != CompactRequestVersion || c.validateBinding() != nil {
 		return "", ErrInvalid
 	}
@@ -422,6 +447,15 @@ func BuildOriginBinding(c Correlation) (string, error) {
 func ParseOriginBinding(binding string) (Correlation, error) {
 	if binding == "" || len(binding) > MaxFrameBytes || !utf8.ValidString(binding) {
 		return Correlation{}, Reject(EvidenceInvalid)
+	}
+	var header struct {
+		Version int `json:"v"`
+	}
+	if json.Unmarshal([]byte(binding), &header) != nil {
+		return Correlation{}, Reject(EvidenceInvalid)
+	}
+	if header.Version == NativeParityRequestVersion {
+		return parseParityBinding(binding)
 	}
 	decoder := json.NewDecoder(strings.NewReader(binding))
 	decoder.DisallowUnknownFields()
@@ -488,7 +522,7 @@ func (b compactBinding) correlation() (Correlation, error) {
 }
 
 func CompactOrigin(c Correlation) (TaskOrigin, error) {
-	if c.RequestVersion != CompactRequestVersion || c.Validate() != nil {
+	if !CompactVersion(c.RequestVersion) || c.Validate() != nil {
 		return TaskOrigin{}, ErrInvalid
 	}
 	binding, err := BuildOriginBinding(c)
@@ -518,7 +552,7 @@ func RequestedBriefMatches(c Correlation, observed Digest) bool {
 	if c.Validate() != nil || observed.Validate() != nil {
 		return false
 	}
-	return c.RequestVersion == CompactRequestVersion && !c.BriefPresent || c.BriefDigest == observed
+	return CompactVersion(c.RequestVersion) && !c.BriefPresent || c.BriefDigest == observed
 }
 
 func VerifyBoundNativeReceipt(gateway GatewayID, key NativeTaskKey, receipt NativeTaskReceipt) (Correlation, error) {

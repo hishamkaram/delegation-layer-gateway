@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 )
 
 const (
@@ -46,6 +48,7 @@ type CapabilityReportV2 struct {
 	Root          *RootCapability       `json:"root,omitempty"`
 	Workspaces    []WorkspaceCapability `json:"workspaces"`
 	ProjectBudget *ProjectBudget        `json:"project_budget,omitempty"`
+	Access        *domain.AccessPolicy  `json:"access,omitempty"`
 }
 
 // ProjectBudget is a dated local capacity observation, never an admission
@@ -65,6 +68,9 @@ func (b ProjectBudget) Validate() error {
 }
 
 func (r CapabilityReportV2) Validate() error {
+	if r.Access != nil && r.Access.Validate() != nil {
+		return ErrInvalid
+	}
 	if r.ObservedAt.IsZero() || len(r.Workspaces) > MaxWorkspaces {
 		return ErrInvalid
 	}
@@ -80,12 +86,26 @@ func (r CapabilityReportV2) Validate() error {
 	if r.Root.Validate() != nil || !slices.Contains(r.Root.Features, WorkspaceFeature) {
 		return ErrInvalid
 	}
+	return validateWorkspaceCapabilities(r.Workspaces)
+}
+
+func validateWorkspaceCapabilities(workspaces []WorkspaceCapability) error {
 	ids, names := make(map[string]bool), make(map[string]bool)
-	for _, workspace := range r.Workspaces {
+	for _, workspace := range workspaces {
 		if workspace.Validate() != nil || !identifier(workspace.Name) || workspace.PolicyRevision == 0 || ids[workspace.ID] || names[workspace.Name] {
 			return ErrInvalid
 		}
 		ids[workspace.ID], names[workspace.Name] = true, true
+	}
+	return nil
+}
+
+func (r CapabilityReportV2) ValidateVersion(version int) error {
+	if !WorkspaceWire(version) || r.Validate() != nil {
+		return ErrInvalid
+	}
+	if version == WireVersion2 && r.Access != nil || version == WireVersion3 && r.Access == nil {
+		return ErrInvalid
 	}
 	return nil
 }

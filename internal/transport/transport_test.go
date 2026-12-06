@@ -66,6 +66,7 @@ func (s *credentialStore) NextConnectionGeneration(ctx context.Context, ref doma
 func (s *credentialStore) revoke() { s.mu.Lock(); defer s.mu.Unlock(); s.revoked = true }
 
 type fixture struct {
+	lifetime    context.Context
 	hub         *Hub
 	server      *httptest.Server
 	http        *http.Client
@@ -100,6 +101,10 @@ func newFixture(t *testing.T, settings Settings) *fixture {
 
 func newVersionFixture(t *testing.T, settings Settings, enableV2 bool) *fixture {
 	t.Helper()
+	// Testing cancels t.Context before cleanup. This first registration runs
+	// last, after the fixture's explicit client, HTTP and Hub close/join owners.
+	lifetime, cancelLifetime := context.WithCancel(context.WithoutCancel(t.Context()))
+	t.Cleanup(cancelLifetime)
 	now := time.Now().UTC().Truncate(time.Second)
 	caKey := privateKey(t)
 	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "device CA"}, NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(1, 0, 0), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
@@ -130,13 +135,13 @@ func newVersionFixture(t *testing.T, settings Settings, enableV2 bool) *fixture 
 	leaf := parseCertificate(t, leafDER)
 	clock := &clock{value: time.Now()}
 	store := &credentialStore{value: domain.Credential{Ref: ref, Mode: domain.Regular, PublicKeyHash: info.PublicKeyHash, NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}}
-	hub, err := newTestHub(t, t.Context(), Config{GatewayID: "gateway-one", BootEpoch: "boot-one", Settings: settings, EnableWireV2: enableV2}, store, clock.now)
+	hub, err := newTestHub(t, lifetime, Config{GatewayID: "gateway-one", BootEpoch: "boot-one", Settings: settings, EnableWireV2: enableV2}, store, clock.now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		if closeErr := hub.Close(); closeErr != nil {
-			t.Error(closeErr)
+			reportFixtureCloseFailure(t, closeErr)
 		}
 	})
 	roots := x509.NewCertPool()
@@ -155,7 +160,7 @@ func newVersionFixture(t *testing.T, settings Settings, enableV2 bool) *fixture 
 	owned.TLSClientConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{leafDER, caDER}, PrivateKey: key, Leaf: leaf}}
 	httpClient.Transport = owned
 	t.Cleanup(owned.CloseIdleConnections)
-	return &fixture{hub: hub, server: server, http: &httpClient, certificate: leaf, clock: clock, store: store, settings: settings}
+	return &fixture{lifetime: lifetime, hub: hub, server: server, http: &httpClient, certificate: leaf, clock: clock, store: store, settings: settings}
 }
 
 func (f *fixture) config() ClientConfig {
@@ -164,13 +169,13 @@ func (f *fixture) config() ClientConfig {
 
 func (f *fixture) dial(t *testing.T) *Client {
 	t.Helper()
-	client, err := Dial(t.Context(), f.config(), f.http, f.clock.now)
+	client, err := Dial(f.lifetime, f.config(), f.http, f.clock.now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		if closeErr := client.Close(); closeErr != nil {
-			t.Error(closeErr)
+			reportFixtureCloseFailure(t, closeErr)
 		}
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -179,6 +184,54 @@ func (f *fixture) dial(t *testing.T) *Client {
 		t.Fatal(checkErr)
 	}
 	return client
+}
+
+func TestFixtureLifetimeSurvivesTestContextUntilOrderedCleanup(t *testing.T) {
+	var f *fixture
+	var client *Client
+	var inbound *session
+	t.Run("owned child", func(t *testing.T) {
+		f = newFixture(t, Settings{})
+		client = f.dial(t)
+		var err error
+		inbound, err = f.hub.current("device-one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		testContext := t.Context()
+		// Registered last, this observes automatic test cancellation before
+		// the fixture's designated client/server/Hub close callbacks run.
+		t.Cleanup(func() {
+			if !errors.Is(testContext.Err(), context.Canceled) {
+				t.Error("regression did not reach the automatic test-cancellation boundary")
+			}
+			if err := f.hub.ctx.Err(); err != nil {
+				t.Error("fixture Hub lifetime canceled before its designated close", err)
+			}
+			if err := client.session.parent.Err(); err != nil {
+				t.Error("fixture client lifetime canceled before its designated close", err)
+			}
+		})
+	})
+	if f == nil || client == nil || inbound == nil {
+		t.Fatal("fixture setup did not complete")
+	}
+	for _, done := range []<-chan struct{}{client.session.done, inbound.done} {
+		select {
+		case <-done:
+		default:
+			t.Fatal("child cleanup returned before an owned session joined")
+		}
+	}
+	f.hub.mu.Lock()
+	closed, remaining := f.hub.closed, len(f.hub.sessions)
+	f.hub.mu.Unlock()
+	if !closed || remaining != 0 {
+		t.Fatal("child cleanup left the Hub open or retained a session")
+	}
+	if !errors.Is(client.session.parent.Err(), context.Canceled) {
+		t.Fatal("fixture lifetime was not canceled after the owned close/join callbacks")
+	}
 }
 
 func payload(t *testing.T, value any) json.RawMessage {
@@ -200,6 +253,17 @@ func requireError(t *testing.T, err, want error) {
 	if !errors.Is(err, want) {
 		t.Fatalf("error=%v, want %v", err, want)
 	}
+}
+
+func reportFixtureCloseFailure(t *testing.T, err error) {
+	t.Helper()
+	var wrapped *Error
+	if errors.As(err, &wrapped) {
+		// These controlled loopback fixtures carry no user data. Preserve the
+		// public classification and expose the close cause that it conceals.
+		t.Logf("loopback close diagnostic: wrapper=%T (%v); cause=%T (%v)", err, err, wrapped.cause, wrapped.cause)
+	}
+	t.Error(err)
 }
 
 func TestReservedFrameWaitsForPublishAndCorrelatesReply(t *testing.T) {
@@ -393,15 +457,15 @@ func TestGlobalBudgetHasOneAccountingOwner(t *testing.T) {
 	for i := range sessions {
 		sessions[i] = &session{}
 		for range DeviceQueueBytes / MaxProtectedFrameBytes {
-			if !shared.acquire(sessions[i], MaxProtectedFrameBytes, protectedTraffic) {
+			if shared.acquire(sessions[i], MaxProtectedFrameBytes, protectedTraffic) != nil {
 				t.Fatal("expected configured total capacity")
 			}
 		}
 	}
-	if shared.acquire(&session{}, 1, protectedTraffic) {
+	if shared.acquire(&session{}, 1, protectedTraffic) == nil {
 		t.Fatal("aggregate 8MiB bound exceeded")
 	}
-	if shared.acquire(sessions[0], 1, protectedTraffic) {
+	if shared.acquire(sessions[0], 1, protectedTraffic) == nil {
 		t.Fatal("device 1MiB bound exceeded")
 	}
 	for _, s := range sessions {

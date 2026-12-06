@@ -209,14 +209,22 @@ func checkRoutingCapacity(ctx context.Context, tx *sql.Tx, input routing.Request
 		return err
 	}
 	if input.Call.Operation.ProtectedControl() {
-		if protected >= routing.MaxProtectedPermits || input.Call.Operation.ScanConsumer() && scanProtected >= routing.MaxProtectedScans {
-			return domain.Reject(domain.ResourceLimit)
+		if protected >= routing.MaxProtectedPermits {
+			return domain.RejectRoutingCapacity("routing_protected_permits_full")
 		}
-	} else if ordinary >= routing.MaxOrdinaryPermits || input.Call.Operation.ScanConsumer() && scanOrdinary >= routing.MaxOrdinaryScans {
-		return domain.Reject(domain.ResourceLimit)
+		if input.Call.Operation.ScanConsumer() && scanProtected >= routing.MaxProtectedScans {
+			return domain.RejectRoutingCapacity("routing_protected_scans_full")
+		}
+	} else {
+		if ordinary >= routing.MaxOrdinaryPermits {
+			return domain.RejectRoutingCapacity("routing_ordinary_permits_full")
+		}
+		if input.Call.Operation.ScanConsumer() && scanOrdinary >= routing.MaxOrdinaryScans {
+			return domain.RejectRoutingCapacity("routing_ordinary_scans_full")
+		}
 	}
 	if input.Call.Operation.ScanConsumer() && deviceScan >= routing.MaxDeviceScans {
-		return domain.Reject(domain.ResourceLimit)
+		return domain.RejectRoutingCapacity("routing_device_scans_full")
 	}
 	return nil
 }

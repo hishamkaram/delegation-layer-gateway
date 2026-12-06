@@ -25,7 +25,7 @@ func (s *Store) MarkPossibleSendRouted(ctx context.Context, actor domain.Actor, 
 }
 
 func validateRoutingAdmission(ctx context.Context, tx *sql.Tx, actor domain.Actor, route routing.Request, c domain.Correlation, r domain.FrozenRequest) error {
-	if c.Route.Version == 1 && route.ProtocolVersion() != protocol.WireVersion2 {
+	if c.Route.OperationOwned() && !protocol.WorkspaceWire(route.ProtocolVersion()) {
 		return domain.ErrInvalid
 	}
 	command, err := validateRoutingRequest(route)
@@ -61,9 +61,9 @@ func validateRoutingDispatch(command protocol.Command, c domain.Correlation, r d
 		return domain.Reject(domain.EvidenceInvalid)
 	}
 	expected := protocol.Admission{Task: task, Provider: string(r.Provider), Model: protocol.Selection{Kind: string(r.Model.Kind), Value: r.Model.Value}, Effort: protocol.Selection{Kind: string(r.Effort.Kind), Value: r.Effort.Value}, Permission: string(r.Permission), BudgetSeconds: r.BudgetSeconds, Brief: r.Brief}
-	if r.Native.Version == 1 {
+	if r.Native.Version > 0 {
 		native := r.Native
-		expected.Native = protocol.NativeOptions{Version: 1, Provider: string(native.Provider), Model: protocol.Selection{Kind: string(native.Model.Kind), Value: native.Model.Value}, Effort: protocol.Selection{Kind: string(native.Effort.Kind), Value: native.Effort.Value}, Permission: native.Permission, Budget: native.Budget, ReviewTarget: native.ReviewTarget, NativeTimeout: native.NativeTimeout, OutputSilenceTimeout: native.OutputSilenceTimeout}
+		expected.Native = protocol.NativeOptions{Version: native.Version, Provider: string(native.Provider), Model: protocol.Selection{Kind: string(native.Model.Kind), Value: native.Model.Value}, Effort: protocol.Selection{Kind: string(native.Effort.Kind), Value: native.Effort.Value}, Permission: native.Permission, Budget: native.Budget, ReviewTarget: native.ReviewTarget, NativeTimeout: native.NativeTimeout, OutputSilenceTimeout: native.OutputSilenceTimeout, DefaultPolicy: native.DefaultPolicy, Interactive: native.Interactive}
 		expected.Model, expected.Effort = protocol.Selection{}, protocol.Selection{}
 	}
 	if actual != expected {

@@ -46,6 +46,9 @@ type Snapshot struct {
 
 // Subprotocols returns the immutable server policy as a caller-owned slice.
 func (h *Server) Subprotocols() []string {
+	if h.config.EnableWireV3 {
+		return []string{protocol.SubprotocolV3, protocol.SubprotocolV2, protocol.Subprotocol}
+	}
 	if h.config.EnableWireV2 {
 		return []string{protocol.SubprotocolV2, protocol.Subprotocol}
 	}
@@ -78,7 +81,7 @@ func (h *Server) add(certificate *x509.Certificate, ref domain.CredentialRef, cr
 		return nil, fail(ErrConflict, nil)
 	}
 	if len(h.sessions) >= MaxDevices {
-		return nil, fail(ErrCapacity, nil)
+		return nil, capacity("transport_connections_full")
 	}
 	s := newSession(h.ctx, h.config.Settings, h.now, &h.budget, h.incoming)
 	s.routing = h.config.Routing
@@ -188,7 +191,7 @@ func (s *session) snapshot() (Snapshot, error) {
 	data := bytes.Clone(s.capabilities)
 	s.mu.Unlock()
 	if len(data) != 0 {
-		if result.WireVersion == protocol.WireVersion2 {
+		if protocol.WorkspaceWire(result.WireVersion) {
 			result.CapabilitiesV2 = new(protocol.CapabilityReportV2)
 			if checkErr := protocol.DecodeStrict(data, result.CapabilitiesV2, protocol.MaxFrameBytes); checkErr != nil {
 				return Snapshot{}, fail(ErrProtocol, checkErr)

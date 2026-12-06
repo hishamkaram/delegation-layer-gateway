@@ -37,6 +37,9 @@ func checkedOptions(input ConnectOptions) (ConnectOptions, error) {
 		return ConnectOptions{}, ErrConfiguration
 	}
 	input.GatewayURL = gateway
+	if input.AccessMode != "" && input.AccessMode.Validate() != nil {
+		return ConnectOptions{}, ErrConfiguration
+	}
 	if !validEnrollmentOptions(input) {
 		return ConnectOptions{}, ErrConfiguration
 	}

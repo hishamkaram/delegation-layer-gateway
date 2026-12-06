@@ -1,7 +1,7 @@
 # Architecture
 
-Status: Native-connect extension implemented as a candidate; its full engineering
-gates, live acceptance and final integrated review remain pending. Historical
+Status: native-parity candidate under integration; its full engineering
+gates, paired-process proof and final independent reviews remain pending. Historical
 MVP acceptance is recorded separately in [verification](verification.md).
 
 See the maintained [component and operation-safety diagrams](../diagrams/README.md).
@@ -11,7 +11,7 @@ See the maintained [component and operation-safety diagrams](../diagrams/README.
 | Owner | Writes | Readers | Invariant |
 | --- | --- | --- | --- |
 | Gateway registry | Enrollment, credentials, grants, routing correlations and reservations | MCP handlers, device transport, local admin | One durable request identity; no blind replay or authority inferred from a timeout |
-| Native local profile / connector configuration | Approved workspace paths/revisions, connection credentials and legacy alias pins | Embedded connector and public Native CLI adapter | New selection stays inside a current approval or Native OS temp scope; historical task identity never changes with approval edits |
+| SDK local profile / connector configuration | Access mode/revision, approved workspace paths/revisions, connection credentials and legacy alias pins | Embedded connector and public Native CLI wrapper | Committed access guards cwd/execution Start and filesystem/selector output; new profiles default unrestricted, old profiles preserve prior restriction; historical task identity and task authority remain independent of profile policy edits |
 | Delegate | Filesystem selection/reads, provider support/defaults/validation, admission/refusal, tasks, supervision, cancellation and accepted results | Connector through versioned public interfaces | One execution authority; held directory custody through process start; accepted outcome and closure differ from transport success |
 | Identity provider | User authentication and access tokens | Gateway verifier | Principal comes from validated issuer/subject, never tool arguments or OAuth client ID |
 | Observability Recorder | Private audit attempts and fixed aggregate counters | Protected local admin and operator | Observations cannot authorize, settle reservations or replace Native outcomes |
@@ -31,7 +31,9 @@ or definitely-unsent expiry releases capacity. Publication and generic
 CLI project tokens contain encoded local directory identity. They stay inside
 the connector. Wire and registry context guards use `ctx1_` plus SHA-256 of the
 locally pinned CLI token; the adapter verifies and normalizes public receipts.
-MCP task output contains routing selectors/operation IDs, never CLI tokens or absolute local paths. Requested relative filenames and file bytes are authorized response data; diagnostics and metrics exclude both.
+MCP output preserves requested file paths/bytes, byte cwd and Native user facts;
+it excludes connector-local CLI guard tokens and Origin bindings. Paths and
+content are response data, never diagnostic or metric labels.
 
 ## Connectivity and identity
 
@@ -66,7 +68,7 @@ requires the completed authenticated wire handshake, including routing and
 capability exchange, and a session that is not closing. Transport's existing
 handshake-completion signal is authoritative; registering a candidate session
 alone does not make it online. Online still does not establish Delegate
-compatibility or provider authentication. Every operation requires current Registry authority. New work also requires the connector's current local scope approval. Legacy devices use explicit project grants;
+compatibility or provider authentication. Every operation requires current Registry authority. New work also requires the connector's current local access policy. Legacy devices use explicit project grants;
 owned devices use their current owner policy. Explicit device and project selection never
 silently falls back.
 
@@ -96,8 +98,9 @@ outcome or execution-closure evidence.
 ## Native-connect ownership and workspace routing
 
 The default user path is Native's embedded Gateway client and user service,
-not a separately installed connector. Native owns its profile, workspace approvals,
-legacy project-pin storage and service lifecycle; Gateway remains the authorization and
+not a separately installed connector. The SDK profile owner persists access,
+workspace approvals and legacy project pins; Native wrappers call that owner and
+Native owns its service lifecycle. Gateway remains the authorization and
 routing authority, and Delegate remains the sole task authority. The standalone
 connector path remains available for legacy configurations. See
 [Native connect](native-connect.md) for OAuth device login, headless approval,
@@ -129,9 +132,9 @@ workspaces and a dated pin-budget observation, not the retained project list.
 `resolve_project` uses an explicit device, workspace, relative directory and
 saved request ID. It starts no task and scans no filesystem tree. Same-ID replay
 returns the original binding; a changed selector conflicts. Gateway can advance
-the existing root-initialization phases through a narrowly bound owned-root
-port before first resolution; every transaction rechecks current ownership,
-regular credential and connection. This is not fleet-restore authority.
+admission-namespace initialization on an already observed Native root through a
+narrowly bound owned-root port before first resolution; every transaction rechecks
+current ownership, regular credential and connection. This is not fleet-restore authority.
 See [resolution orchestration](../internal/gateway/workspaces/resolve.go) and
 [owned-root checks](../internal/registry/owned_root.go).
 
@@ -139,8 +142,11 @@ Each project handle has fresh targeted capabilities for `get_capabilities`,
 preparation and dispatch; periodic metadata never grows with historical pins.
 The local approval lock covers reloading the current workspace revision through CLI Start,
 then releases before Wait. Removed workspaces retain saved task identity for
-authorized observation/cancel/result controls but cannot authorize new resolution,
-admission or resume. There is no automatic repin, eviction or device fallback.
+authorized observation/cancel/result controls. In restricted mode, existing-only
+recovery also requires the enabled matching approval through Native Start.
+Current unrestricted access permits that historical cwd while preserving its
+frozen Native constraint. A removed approval never authorizes a new selection
+or admission. There is no automatic repin, eviction or device fallback.
 The local retained-pin limits are 1,024 records including tombstones and four
 MiB of encoded pin data. Gateway also caps durable resolution requests per
 device at 1,024. Budget reports are dated observations, never reserved capacity.
@@ -150,8 +156,10 @@ See [wire contracts](../internal/protocol/workspace.go),
 
 ### Directory discovery and operation-owned selection
 
-The normal flow uses `list_workspaces`, `list_directory`, `read_file` and
-`inspect_git`, then `get_capabilities` for a typed scope-relative selection.
+The unrestricted flow uses a typed `device-filesystem` selector with an exact
+absolute path and current access revision. `workspaces` mode retains approved
+and automatic temporary scopes. Both use `list_directory`, `read_file` and
+`inspect_git`, then `get_capabilities` for the selected cwd.
 Native alone reads the filesystem through rooted descriptors. A Git candidate
 is structural evidence, not validated repository identity. Hidden and non-UTF-8
 names are carried losslessly; requested bytes are not filtered or redacted.
@@ -168,6 +176,20 @@ Reads do not initialize an admission namespace or allocate project/task records.
 configuration and Native process custody. `get_capabilities` does not trigger it.
 Catalogs are dated advice and paginated by content-bound cursors; they never
 veto a task option. Missing executable features produce an upgrade error.
+
+The SDK profile lock covers the committed access check through actual CLI Start,
+then releases before Wait. A final check/lease covers the bounded ReplyControl
+handoff. Every later page/fresh execution rechecks policy; sent-task observation,
+collection and cancellation keep immutable guards without requiring the cwd to
+exist. OAuth/device/grant checks precede public output. This does not retract
+bytes already handed to the network.
+
+New profile schema 4 defaults filesystem/cwd access to unrestricted. Legacy
+migration preserves `workspaces` until explicit adoption. Separately, Native
+options version 2 names `gateway-v2`: Native defaults an omitted permission to
+unrestricted while preserving explicit choices and old request meaning. Native
+owns provider support and refuses unsupported permissions before launch. Local
+CLI defaults stay read-only; access mode never claims an OS sandbox.
 
 Schema 10 removes saved duplicate execution ceilings only through explicit
 migration acceptance. New preparation owns its selector and original Native
@@ -186,6 +208,31 @@ require the corresponding executable features and immutable binding; browsing
 and historical controls have independent checks. Integrated process and live
 acceptance remain release gates. See [the binding and continuation contracts](contracts.md#compact-intent-and-registry-loss-recovery).
 
+### Native reads and observations
+
+Typed root-guarded task reads cover local and attributed history, immutable
+requests/effective configuration, status, events, logs and results. A local task
+reference grants no mutation authority, and known attributed IDs retain their
+original operation authorization. A closed native-read catalog calls passive
+Native owners for context, workspace/checkpoint, team, schedule and provider
+metadata. No generic CLI command, private-state traversal or task adoption is
+introduced.
+
+Current Native observations separate queue facts, historical provider activity,
+interaction, admission, accepted outcome, stop intent and closure. They preserve
+Native permission/default provenance without recomputing it. Send confirmation
+requires Native admission; repeat confirmation cannot dispatch again. Refresh
+errors include safe cause/action/retry metadata and may carry an authorized dated
+stale observation inside the error. A task failure is successful observation data;
+a disconnected device is not evidence that the task failed or closed.
+
+V3 carries new typed reads/facts/errors while v1/v2 retain their closed schemas.
+Full reads follow cursor/offset/version checks to EOF; 64 KiB is a transfer page.
+Large metadata has separate body/frame and queue/ingress limits, with existing
+transport owners accounting capacity before buffer growth. See the
+[resource bounds](contracts.md#limits-and-errors) for units, aggregate limits and
+memory categories outside those encoded-byte quotas.
+
 ## Admission and recovery
 
 Registry creation is explicit: `gateway init --database ABS` creates a new private
@@ -196,9 +243,9 @@ incomplete storage never silently becomes a fresh instance. `gateway identity
 
 Registering a project binds its alias and exact context guards. It cannot choose
 an admission generation or make a root execution-ready. Registry owns eligibility
-once per device/root, shared by its aliases. New-root initialization records a
-durable session and generation before sending an expected-absent Delegate
-barrier. Complete canonical inventory, approval and guarded reopen must finish
+once per device/root, shared by its aliases. Initializing a new Gateway admission
+namespace on an observed Native root records a durable session and generation
+before sending an expected-absent Delegate barrier. Complete canonical inventory, approval and guarded reopen must finish
 before admission opens. Adding a root does not reset fleet credentials or grants.
 
 An interrupted initialization resumes its recorded phase and identity. An
@@ -347,5 +394,7 @@ This event establishes Registry rejection of that identity, not a unique
 certificate fingerprint or an exclusive reason for rejection.
 
 This is a single-instance MVP with SQLite, no broker, no offline paid-work queue,
-no arbitrary remote shell/filesystem tools and no duplicate execution engine.
+no arbitrary remote shell and no duplicate execution engine. Filesystem access
+uses the closed Native typed read interface under the selected account's OS
+permissions and current access policy.
 Existing local, SSH and TUI workflows continue through Delegate's own owners.

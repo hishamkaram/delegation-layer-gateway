@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -21,6 +22,7 @@ type WorkspacePolicy struct {
 }
 
 type WorkspaceSnapshot struct {
+	Access        domain.AccessPolicy
 	RootDirectory string
 	RootContext   string
 	Workspaces    []WorkspacePolicy

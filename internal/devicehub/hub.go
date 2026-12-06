@@ -41,7 +41,7 @@ type Hub struct {
 
 func NewHub(ctx context.Context, config Config, store transport.CredentialStore, now func() time.Time) (*Hub, error) {
 	var gate ownedCredentialChecker
-	if config.EnableWireV2 {
+	if config.EnableWireV2 || config.EnableWireV3 {
 		var ok bool
 		gate, ok = store.(ownedCredentialChecker)
 		if !ok {
@@ -146,7 +146,7 @@ func (h *Hub) authorizeAccepted(ctx context.Context, conn *websocket.Conn, ref d
 	if err != nil {
 		return err
 	}
-	if version == protocol.WireVersion2 {
+	if protocol.WorkspaceWire(version) {
 		if h.owned == nil {
 			return domain.Reject(domain.Forbidden)
 		}

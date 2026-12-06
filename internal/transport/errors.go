@@ -1,7 +1,12 @@
 // Package transport owns bounded wire sessions, never Delegate task state.
 package transport
 
-import "errors"
+import (
+	"errors"
+	"reflect"
+
+	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
+)
 
 var (
 	ErrNoSession = errors.New("device_offline_no_session")
@@ -37,4 +42,35 @@ func NewError(kind, cause error) error {
 		}
 	}
 	return fail(ErrProtocol, errors.Join(kind, cause))
+}
+
+// IsProtocolSizeError preserves the historical protocol-tagged size refusal.
+// This exact owner wrapper has one size cause; arbitrary joins, ordinary
+// wrappers and custom As uncertainty do not establish that fact.
+func IsProtocolSizeError(err error) bool {
+	for {
+		if _, uncertain := err.(interface{ As(any) bool }); uncertain {
+			return false
+		}
+		if reflect.TypeOf(err) == reflect.TypeFor[*Error]() {
+			var tagged *Error
+			if !errors.As(err, &tagged) || tagged == nil {
+				return false
+			}
+			// These sentinel concrete types have no Is/As/Unwrap behavior:
+			// errors.Is is exact identity after the checked owner/type guards.
+			return reflect.TypeOf(tagged.kind) == reflect.TypeOf(ErrProtocol) &&
+				reflect.TypeOf(tagged.cause) == reflect.TypeOf(protocol.ErrTooLarge) &&
+				errors.Is(tagged.kind, ErrProtocol) && errors.Is(tagged.cause, protocol.ErrTooLarge)
+		}
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok {
+			return false
+		}
+		causes := joined.Unwrap()
+		if len(causes) != 1 {
+			return false
+		}
+		err = causes[0]
+	}
 }

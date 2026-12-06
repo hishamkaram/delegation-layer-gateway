@@ -84,8 +84,8 @@ func TestSDKWorkspaceToolsAdvertiseClosedSchemasAndIndependentScopes(t *testing.
 	device := ownedFilesystemDevice(t, f)
 	listed, err := f.session(t, "alice").ListTools(t.Context(), nil)
 	check(t, err)
-	if len(listed.Tools) != 15 {
-		t.Fatalf("configured workspace catalog has %d tools, want15", len(listed.Tools))
+	if len(listed.Tools) != 17 {
+		t.Fatalf("configured workspace catalog has %d tools, want17", len(listed.Tools))
 	}
 	want := map[string]toolExpectation{"list_workspaces": {true, false, true, []string{"inventory:read"}}, "resolve_project": {false, false, true, []string{"task:dispatch"}}}
 	for _, tool := range listed.Tools {

@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,9 @@ func (r *Received) Reject(ctx context.Context, failure protocol.Failure) error {
 		return checkErr
 	}
 	reply := protocol.Reply{Operation: r.operation, Error: &failure}
+	if reply.ValidateVersion(s.wireVersion) != nil {
+		return fail(ErrProtocol, nil)
+	}
 	payload, err := r.replyPayload(reply, protocol.ControlNotClaimed)
 	if err != nil {
 		return fail(ErrProtocol, err)
@@ -158,14 +162,17 @@ func (s *session) receive(frame protocol.Frame, size int, at time.Time) error {
 			ordinary++
 		}
 	}
-	if !hasCountCapacity(len(s.received), ordinary, class) || len(s.seen) >= MaxSessionRequests {
-		return fail(ErrCapacity, nil)
+	if err := checkCountCapacity(len(s.received), ordinary, class, "transport_received_controls_full", "transport_ordinary_received_controls_full"); err != nil {
+		return err
+	}
+	if len(s.seen) >= MaxSessionRequests {
+		return capacity("transport_session_requests_full")
 	}
 	if checkErr := s.recordPeerIDLocked(frame.RequestID); checkErr != nil {
 		return checkErr
 	}
-	if !s.budget.acquire(s, size, class) {
-		return fail(ErrCapacity, nil)
+	if err := s.budget.acquire(s, size, class); err != nil {
+		return err
 	}
 	r := &Received{encodedBytes: size, call: controlCall(frame, operation), class: class, session: s, frame: frame, deadline: frame.Deadline(at), operation: operation, renewalID: renewalID, size: size}
 	s.received[r] = struct{}{}
@@ -177,7 +184,7 @@ func (s *session) receive(frame protocol.Frame, size int, at time.Time) error {
 		r.size = 0
 		r.released = true
 		delete(s.received, r)
-		return fail(ErrCapacity, nil)
+		return capacity("transport_intake_queue_full")
 	}
 }
 
@@ -241,7 +248,7 @@ func (r *Received) Reply(ctx context.Context, reply protocol.Reply) error {
 	if r.frame.Type != protocol.Request || reply.ValidateVersion(r.session.wireVersion) != nil || reply.Operation != r.operation {
 		return fail(ErrProtocol, nil)
 	}
-	payload, err := protocol.Encode(reply, protocol.MaxFrameBytes)
+	payload, err := protocol.Encode(reply, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	if err != nil {
 		return fail(ErrProtocol, err)
 	}
@@ -257,13 +264,13 @@ func (r *Received) ControlCall() protocol.ControlCall {
 
 func (r *Received) replyPayload(reply protocol.Reply, disposition protocol.ControlDisposition) ([]byte, error) {
 	if !r.session.strictRouting {
-		return protocol.Encode(reply, protocol.MaxFrameBytes)
+		return protocol.Encode(reply, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	}
 	response := protocol.ControlResponse{Completion: protocol.ControlCompletion{ProcessBoot: r.session.processBoot, Call: r.call, Disposition: disposition}, Reply: reply}
 	if response.ValidateVersion(r.session.wireVersion) != nil {
 		return nil, fail(ErrProtocol, nil)
 	}
-	return protocol.Encode(response, protocol.MaxFrameBytes)
+	return protocol.Encode(response, protocol.ResponsePayloadLimit(r.session.wireVersion))
 }
 
 func (r *Received) ReplyControl(ctx context.Context, reply protocol.Reply, completion protocol.ControlCompletion) error {
@@ -274,7 +281,7 @@ func (r *Received) ReplyControl(ctx context.Context, reply protocol.Reply, compl
 	if response.ValidateVersion(r.session.wireVersion) != nil {
 		return fail(ErrProtocol, nil)
 	}
-	payload, encodeErr := protocol.Encode(response, protocol.MaxFrameBytes)
+	payload, encodeErr := protocol.Encode(response, protocol.ResponsePayloadLimit(r.session.wireVersion))
 	if encodeErr != nil {
 		return fail(ErrProtocol, encodeErr)
 	}
@@ -321,6 +328,9 @@ func (s *session) sendClass(ctx context.Context, frame protocol.Frame, class tra
 		return checkErr
 	}
 	encoded, err := protocol.EncodeFrameVersion(frame, s.wireVersion)
+	if errors.Is(err, protocol.ErrTooLarge) {
+		return protocol.ErrTooLarge
+	}
 	if err != nil {
 		return fail(ErrProtocol, err)
 	}
@@ -329,18 +339,22 @@ func (s *session) sendClass(ctx context.Context, frame protocol.Frame, class tra
 		s.mu.Unlock()
 		return fail(ErrOffline, nil)
 	}
-	if !s.jobCapacity(class) || !s.budget.acquire(s, len(encoded), class) {
+	if err := s.jobCapacity(class); err != nil {
 		s.mu.Unlock()
-		return fail(ErrCapacity, nil)
+		return err
+	}
+	if err := s.budget.acquire(s, len(encoded), class); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	job := &writeJob{class: class, data: encoded, ctx: ctx, metadata: Metadata{Credential: s.ref, Connection: s.generation, RequestID: frame.RequestID, OperationID: frame.OperationID, EncodedFrameBytes: len(encoded)}, deadline: s.now().Add(protocol.MaxTTL), done: make(chan struct{})}
 	s.jobs[job] = struct{}{}
 	select {
 	case s.writeQueue <- job:
 	default:
-		s.finishJobLocked(job, fail(ErrCapacity, nil))
+		s.finishJobLocked(job, capacity("transport_write_queue_full"))
 		s.mu.Unlock()
-		return fail(ErrCapacity, nil)
+		return capacity("transport_write_queue_full")
 	}
 	s.mu.Unlock()
 	select {

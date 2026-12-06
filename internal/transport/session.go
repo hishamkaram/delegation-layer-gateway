@@ -69,17 +69,17 @@ type writeJob struct {
 	reservation  *Reservation
 }
 
-func (s *session) jobCapacity(class trafficClass) bool {
+func (s *session) jobCapacity(class trafficClass) error {
 	ordinary := 0
 	for job := range s.jobs {
 		if job.class == ordinaryTraffic {
 			ordinary++
 		}
 	}
-	return hasCountCapacity(len(s.jobs), ordinary, class)
+	return checkCountCapacity(len(s.jobs), ordinary, class, "transport_jobs_full", "transport_ordinary_jobs_full")
 }
 
-func (s *session) correlationCapacity(class trafficClass) bool {
+func (s *session) correlationCapacity(class trafficClass) error {
 	total, ordinary := 0, 0
 	for _, r := range s.pending {
 		total++
@@ -95,7 +95,7 @@ func (s *session) correlationCapacity(class trafficClass) bool {
 			}
 		}
 	}
-	return hasCountCapacity(total, ordinary, class)
+	return checkCountCapacity(total, ordinary, class, "transport_correlations_full", "transport_ordinary_correlations_full")
 }
 
 func newSession(ctx context.Context, config Settings, now func() time.Time, b *budget, incoming chan *Received) *session {
@@ -381,28 +381,33 @@ func (s *session) heartbeat() {
 
 func (s *session) reader(ctx context.Context) error {
 	for {
-		kind, data, err := s.conn.Read(ctx)
-		if err != nil {
-			return fail(ErrOffline, err)
-		}
-		if kind != websocket.MessageText {
-			return fail(ErrProtocol, nil)
-		}
-		received := s.now()
-		if checkErr := s.check(ctx); checkErr != nil {
-			return checkErr
-		}
-		frame, err := protocol.DecodeFrameVersion(data, s.wireVersion)
-		if err != nil || frame.Generation != wireGeneration(s.generation) {
-			return fail(ErrProtocol, err)
-		}
-		s.mu.Lock()
-		s.lastSeen = received
-		s.mu.Unlock()
-		if checkErr := s.route(ctx, frame, data, received); checkErr != nil {
-			return checkErr
+		if err := s.readAndRoute(ctx); err != nil {
+			return err
 		}
 	}
+}
+
+func (s *session) readAndRoute(ctx context.Context) error {
+	kind, data, release, err := s.readFrameBytes(ctx, protocol.FrameReadLimit(s.wireVersion))
+	defer release()
+	if err != nil {
+		return frameReadError(err)
+	}
+	if kind != websocket.MessageText {
+		return fail(ErrProtocol, nil)
+	}
+	received := s.now()
+	if err = s.check(ctx); err != nil {
+		return err
+	}
+	frame, err := protocol.DecodeFrameVersion(data, s.wireVersion)
+	if err != nil || frame.Generation != wireGeneration(s.generation) {
+		return fail(ErrProtocol, err)
+	}
+	s.mu.Lock()
+	s.lastSeen = received
+	s.mu.Unlock()
+	return s.route(ctx, frame, data, received)
 }
 
 func (s *session) route(ctx context.Context, frame protocol.Frame, data []byte, received time.Time) error {

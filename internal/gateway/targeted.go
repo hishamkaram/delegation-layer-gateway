@@ -11,7 +11,7 @@ import (
 // transport writer's queued guard performs only current Registry checks;
 // initiating another RPC from that writer would deadlock its own queue.
 func (s *Service) currentProject(ctx context.Context, actor domain.Actor, destination domain.Destination, snapshot LinkSnapshot) (protocol.ProjectCapability, error) {
-	if snapshot.WireVersion != protocol.WireVersion2 {
+	if !protocol.WorkspaceWire(snapshot.WireVersion) {
 		return project(snapshot, destination.Project)
 	}
 	if s.targeted == nil {

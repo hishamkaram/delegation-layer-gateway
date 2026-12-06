@@ -12,6 +12,7 @@ import (
 )
 
 type schemaWire struct {
+	Ref         string                `json:"$ref"`
 	Type        json.RawMessage       `json:"type"`
 	Additional  json.RawMessage       `json:"additionalProperties"`
 	Properties  map[string]schemaWire `json:"properties"`
@@ -38,7 +39,7 @@ type toolWire struct {
 func assertClosed(t *testing.T, schema schemaWire) {
 	t.Helper()
 	if objectSchema(schema.Type) && !bytes.Equal(schema.Additional, []byte("false")) {
-		t.Fatal("Go-derived object schema permits unknown properties")
+		assertTypedMap(t, schema)
 	}
 	for _, property := range schema.Properties {
 		assertClosed(t, property)
@@ -55,6 +56,17 @@ func assertClosed(t *testing.T, schema schemaWire) {
 	for _, branch := range schema.AnyOf {
 		assertClosed(t, branch)
 	}
+}
+
+// Structs stay closed. Native clarification answers and fact dictionaries have
+// arbitrary keys but an explicit checked value schema, never an untyped object.
+func assertTypedMap(t *testing.T, schema schemaWire) {
+	t.Helper()
+	var value schemaWire
+	if len(schema.Properties) != 0 || json.Unmarshal(schema.Additional, &value) != nil || len(value.Type) == 0 && value.Ref == "" {
+		t.Fatal("Go-derived object schema permits untyped unknown properties")
+	}
+	assertClosed(t, value)
 }
 
 func objectSchema(raw json.RawMessage) bool {
@@ -111,7 +123,7 @@ func assertToolOAuth(t *testing.T, tool toolWire, want []string) {
 	}
 }
 
-func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing.T) {
+func TestOfficialSDKHTTPSDiscoversFifteenClosedToolsAndOAuthMetadata(t *testing.T) {
 	f := newFixture(t, 0)
 	session := f.session(t, "alice")
 	if session.InitializeResult().ProtocolVersion != "2026-07-28" {
@@ -124,8 +136,8 @@ func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing
 	if info.Name != "delegation-layer-gateway" {
 		t.Fatalf("public MCP software name = %q, want delegation-layer-gateway", info.Name)
 	}
-	if info.Version != "0.3.0" {
-		t.Fatalf("public MCP software version = %q, want 0.3.0", info.Version)
+	if info.Version != "0.4.0" {
+		t.Fatalf("public MCP software version = %q, want 0.4.0", info.Version)
 	}
 	result, err := session.ListTools(t.Context(), nil)
 	listed := checked(t, result, err)
@@ -143,9 +155,11 @@ func TestOfficialSDKHTTPSDiscoversThirteenClosedToolsAndOAuthMetadata(t *testing
 		"collect_result":       {true, false, true, []string{"task:read"}},
 		"read_result_chunk":    {true, false, true, []string{"task:read"}},
 		"cancel_task":          {false, true, true, []string{"task:cancel"}},
+		"reply_to_task":        {false, false, true, []string{"task:dispatch"}},
+		"steer_task":           {false, false, true, []string{"task:dispatch"}},
 	}
 	if len(listed.Tools) != len(want) {
-		t.Fatalf("got %d registered tools, want13", len(listed.Tools))
+		t.Fatalf("got %d registered tools, want %d", len(listed.Tools), len(want))
 	}
 	for _, tool := range listed.Tools {
 		wire := sdkValue[toolWire](t, tool)

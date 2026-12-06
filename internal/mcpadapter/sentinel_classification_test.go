@@ -21,7 +21,7 @@ func TestSentinelClassificationsRequireSoleCause(t *testing.T) {
 		{name: "canceled", err: context.Canceled, want: ToolError{Code: "timeout", Retryable: true}},
 		{name: "domain-invalid", err: domain.ErrInvalid, want: ToolError{Code: "invalid_request"}},
 		{name: "protocol-invalid", err: protocol.ErrInvalid, want: ToolError{Code: "invalid_request"}},
-		{name: "oversize", err: protocol.ErrTooLarge, want: ToolError{Code: "resource_limit"}},
+		{name: "oversize", err: protocol.ErrTooLarge, want: ToolError{Code: "resource_limit", Stage: "size", ReasonCode: "message_too_large_unattributed", Retryable: false, NextAction: "stop_and_report"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, single := range []error{test.err, errors.Join(test.err, nil)} {

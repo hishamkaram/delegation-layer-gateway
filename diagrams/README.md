@@ -1,13 +1,10 @@
 # Remote Delegate candidate diagrams
 
 The editable sources describe Gateway source checkpoint
-`751a59e24f17e3afbe2c2a3394557b822a03a4bf`. The maintained renderer regenerated
-both HTML/SVG artifacts and passed normal validation, delivery, artifact and
-browser gates with current provenance, plus canonical SVG export, XML and
-whitespace checks. Actual visual review covered 14 fresh images, including both
-HTML themes at two sizes, the scrolled workflow and both SVG themes. The fixed
-navigation dock overlaps part of the workflow's last row in the initial viewport;
-scrolling reveals it fully. The review's exact scope and limits are recorded below.
+`9f7e130b66ef7a9385eacf64d5caa26110d91e62`. The maintained renderer regenerates
+HTML and canonical dual-theme Auto SVG exports from these sources. The
+hash-bound validation and visual-review records below describe the exact
+artifact checks and image inspection; they do not prove runtime acceptance.
 
 Every node has at most three Gateway source ranges. External Native nodes cite
 Gateway's consumer contracts, never Native implementation at Gateway HEAD.
@@ -19,33 +16,40 @@ source links. Root owns the checkpoint, regenerated artifacts and final review.
 | Gateway, local profile and Native execution owners | [JSON](components.json) | [HTML](components.html) | [SVG](components.svg) |
 | Browse, immutable preparation and task safety | [JSON](operation-safety.json) | [HTML](operation-safety.html) | [SVG](operation-safety.svg) |
 
-Gateway schema 10 owns immutable device ownership, current access policy,
+Gateway schema 10 owns immutable device ownership, current owner scope/grant policy,
 request correlations, execution reservations and durable CLI-routing permits.
 Explicit migration removes obsolete duplicate execution ceilings while
-preserving frozen historical operation bytes. The local profile owns workspace
-approvals, credentials and legacy alias pins. Native alone owns execution-option
+preserving frozen historical operation bytes. The local profile owns access mode/revision, workspace approvals, credentials
+and legacy alias pins. Native alone owns execution-option
 support, defaults and validation, admission, sessions, lifecycle and accepted
 outcomes. Discovery is dated advice, never an execution allowlist.
 
-The normal route browses approved workspaces and Native's automatic whole OS
-temp scopes: Linux `/tmp`; macOS per-user temp and shared `/private/tmp`,
-canonicalized and deduplicated. `list_directory`, `read_file` and `inspect_git`
+New profiles normally browse the unrestricted account filesystem without
+workspace registration. Explicit `workspaces` mode uses approved workspaces and
+Native's automatic whole OS temp scopes: Linux `/tmp`; macOS per-user temp and
+shared `/private/tmp`, canonicalized and deduplicated. Existing profiles preserve
+their restriction unless the owner explicitly adopts unrestricted access. `list_directory`, `read_file` and `inspect_git`
 obtain bounded live Native observations. Requested names and bytes remain exact
 authorized response data and stay out of diagnostics. Git candidates establish
 structure, not validated repository identity. Reads and passive selection create
-no project pin, task or admission namespace. The Gateway keeps local absolute
-paths and CLI tokens behind the connector boundary.
+no project pin, task or admission namespace. Requested absolute paths and byte selectors are authorized response data. CLI
+context and Origin guard tokens remain behind the connector boundary.
 
-`prepare_dispatch` retains an explicit device, scope-relative selector, stable
-client request ID and Native option omissions. Replay lookup precedes live
+`prepare_dispatch` retains an explicit device, typed absolute or restricted-scope
+selector, stable client request ID and Native option intent. New requests select
+Native's unrestricted execution default; explicit choices and continuation
+inheritance remain Native-owned. Unsupported modes refuse before launch. Replay lookup precedes live
 selection and identity allocation. `prepare_continuation` freezes one typed
 successor and exact predecessor guards; omitted selection, brief and options
 inherit. Only budget/model/effort/output-silence overrides are accepted; Native
 decides saved-session eligibility. `dispatch_task` confirms the saved draft.
-New work checks current local approval through CLI Start, then releases that
-lease before Wait. Native owns directory custody and
+New work checks current profile access and any selected workspace approval
+through CLI Start, then releases that lease before Wait. Filesystem/selector
+output rechecks those access-sensitive guards. Historical task output retains
+operation/root/config guards and current Gateway authority; a profile mode flip
+alone does not hide already-authorized task facts. Native owns directory custody and
 canonical-path semantics; same-path replacement does not move a running cwd.
-See [the preparation contract](../docs/contracts.md#scope-relative-preparation).
+See [the preparation contract](../docs/contracts.md#device-and-restricted-scope-preparation).
 
 Legacy `resolve_project` remains a separate alias compatibility route. Same
 request ID returns the first exact pin; changed selection conflicts. Its local
@@ -78,7 +82,13 @@ reporting done. Operator OAuth/headless login, private browserless tokens and
 local service controls belong in [Native connect](../docs/native-connect.md).
 
 Separate public HTTPS OAuth/JWKS and device mTLS WSS listeners retain their trust
-roles; devices connect outbound. Current token scopes intersect owner policy or
+roles; devices connect outbound. Native public-contract version 1 and CLI
+`schema_version: 1` remain separate from WSS negotiation. Bootstrap/legacy
+compatibility does not enable WSS v3 typed-read and device-path families. WSS v3
+permits only closed typed-read replies up to 4 MiB inside 8 MiB encoded frames;
+requests and protected mutations retain their smaller bounds. Header acquisition
+precedes the finite assembly deadline, with separate bounded ingress and queued
+capacity. Response serialization has separate accounting; none is a heap bound. Current token scopes intersect owner policy or
 legacy grants. Workspace and automatic temp scopes are routing boundaries in one
 trusted account, never an OS sandbox. Missing required executable capabilities
 fail explicitly. Native implementation and installed-provider behavior need
@@ -88,18 +98,29 @@ Full prior-fleet coverage precedes routed CLI controls. Census/ACK and frozen
 prior-CLI join attestations never prove task closure. Routing permits stay held
 through actual Wait and cleanup. Canonical closure, exact confirmed stop or
 permanent refusal can release execution reservations; accepted result bytes,
-timeout, socket closure and routing completion cannot. Restore retains barrier,
+timeout, socket closure and routing completion cannot. Provider-scope closure
+can precede accepted publication while the full worker still awaits Wait. A
+failed current refresh can carry dated accepted facts only with a matching
+immutable Native error source and current final authority. Caller cancellation,
+expired total authority, changed root or unresolved cleanup cannot authorize
+that context. Each history/event/log/result page rechecks current authority;
+known attributed history rows retain their original operation authorization,
+and any denial rejects the entire page. EOF does not mean complete task history
+while Native indexing remains incomplete. Restore retains barrier,
 canonical inventory, mapping/drain and guarded reopen ordering. Recovery-only
-credentials cannot admit, resume or reopen. Scoped owned-root initialization
-does not bypass active fleet restore or acquire general administration authority.
+credentials cannot admit, resume or reopen. First-task preparation can initialize
+only the Gateway admission namespace on an already observed Native root;
+a missing root requires separate explicit Native setup. Namespace initialization does not bypass active fleet restore or
+acquire general administration authority.
 
 **This candidate is not release-ready.** The dated Linux actual-process
 filesystem and compact-dispatch literal-provider fixture proofs passed; later
 protected-message sizing changes are outside that process checkpoint.
 Installed-provider continuation, native macOS/original device states, physical
 networks, actual Cloud clients and seven elapsed days of refresh/idle return
-remain unverified. Complete engineering gates and final independent review are
-pending. Historical MVP acceptance stays scoped to its original revisions. The
+require separate evidence. Engineering gates, independent review and live
+acceptance require their own recorded proof; diagram validation proves none of
+them. Historical MVP acceptance stays scoped to its original revisions. The
 [verification ledger](../docs/verification.md),
 [architecture guide](../docs/architecture.md) and
 [release assessment](../docs/release-assessment.md) own these distinctions.
@@ -144,27 +165,41 @@ The renderer source pin owns that provenance.
 
 The [validation summary](validation.json) binds the current source/HTML hashes
 and successful normal renderer/browser gates. [SVG receipts](svg-exports.json)
-bind each canonical export to its current HTML. The
-[visual-review record](visual-review.json) binds this actual image inspection to
-checkpoint `751a59e24f17e3afbe2c2a3394557b822a03a4bf` and the current
-source/HTML/SVG hashes.
+bind each production canonical Auto export to its HTML. The
+[visual-review record](visual-review.json) binds the actual image inspection to
+checkpoint `9f7e130b66ef7a9385eacf64d5caa26110d91e62` and current
+source/HTML/SVG hashes. The 55 nodes retain 128 source ranges from the G2 audit.
+All 53 cited source files are byte-identical at G3; the affected output-guard and
+admission-namespace paths were re-read for these wording corrections.
 
-Fourteen images were inspected: each HTML figure at 1440×900 and 2048×1320 in
-light and dark themes, the workflow scrolled 420px at 1440×900 in both themes,
-and each standalone SVG at 1600×1200 under both emulated themes. Updated labels
-and routes were readable in those figure areas, without observed label clipping
-or route-through-node collision. The workflow's fixed navigation dock obscures
-part of the final row in the initial viewport; the scrolled captures show that
-row and legend fully. Both SVG figures show all nodes and routes without the dock.
+This bounded wording refresh inspected 18 fresh images in Chrome on Linux.
+Overlapping 2048×1320 HTML page captures in both themes cover all 12 supporting
+cards, including the corrected historical-output and admission-namespace claims.
+No card text clipping was observed. The finalizer also reran its normal
+endpoint containment, readability and theme checks; initial HTML figure
+viewports were not re-inspected perceptually in this wording-only pass.
 
-Supporting cards were only partly visible and were not fully reviewed. The
-interactive source explorer was not visually inspected. SVG omits the HTML
-title, cards and source explorer. This review covers only the listed images,
-Chrome, sizes and themes; it is not an accessibility audit, other-platform
-proof or runtime acceptance.
+Both complete canonical Auto SVG figures were freshly inspected at 1600px wide
+under emulated light and dark themes. One 1100px-high capture covers the
+component figure; two overlapping captures cover the complete 1324px workflow
+figure, including every row and legend. All 55 figure nodes and 47 relationships
+were visible without observed label clipping or route-through-node collision.
+Both SVGs also match the prior exports byte-for-byte; the maintained receipts
+bind their fresh production export to the new HTML. SVG omits HTML title, cards
+and source explorer.
 
-Keep JSON, HTML, SVG and byte-bound summaries together. Diagram JSON, HTML, SVG
-and generated render/export receipts stayed unchanged during this visual review.
-Raw captures and browser receipts remain private ignored evidence. Root owns
-final integrated docs/check gates; diagram validation does not make the
-candidate release-ready.
+The current `read-errors` source passport was inspected in both themes; all
+three source paths and ranges were visible. Other source-explorer states were
+not re-inspected. The earlier G2 36-image/six-passport review remains historical
+evidence for its recorded bytes, not blanket proof for the changed HTML. The
+current capture process produced 36 images; only the 18 listed in the review
+record are claimed as perceptually inspected.
+
+The workflow still requires page scrolling. This review covers only the listed
+images, sizes, themes and Chrome on Linux. It is not an accessibility audit,
+other-platform proof or runtime acceptance. Keep JSON, HTML, SVG and byte-bound
+summaries together. Source JSON, HTML, SVG and render/export receipts stayed
+unchanged during visual inspection. Raw captures, metrics, source comparisons,
+prior preimages and command records remain private ignored evidence. Root owns
+final integrated docs/check gates; diagram validation and visual review do not
+make the candidate release-ready.

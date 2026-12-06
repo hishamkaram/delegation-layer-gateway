@@ -11,7 +11,7 @@ import (
 )
 
 func validateWorkspaceScopes(scopes domain.ScopeSet) error {
-	if len(scopes) == 0 || scopes.Validate() != nil || !scopes.Has(domain.TaskDispatch) {
+	if len(scopes) == 0 || scopes.Validate() != nil || !scopes.Has(domain.TaskDispatch) && !scopes.Has(domain.TaskRead) {
 		return domain.ErrInvalid
 	}
 	for _, scope := range scopes {
@@ -50,7 +50,7 @@ func (s *Store) AcquireWorkspaceMetadata(ctx context.Context, actor domain.Actor
 	if err != nil {
 		return err
 	}
-	if input.ProtocolVersion() != protocol.WireVersion2 {
+	if !protocol.WorkspaceWire(input.ProtocolVersion()) {
 		return domain.ErrInvalid
 	}
 	binding := domain.OwnedRootBinding{Route: domain.RootRoute{Device: input.Credential.Device, Root: domain.RootGuard(command.Root)}, Credential: input.Credential, Connection: routingGeneration(input.Call.Generation)}
@@ -64,12 +64,24 @@ func (s *Store) AcquireWorkspaceMetadata(ctx context.Context, actor domain.Actor
 		if checkErr := checkWorkspaceMetadata(ctx, tx, actor, scopes, binding, input.Now); checkErr != nil {
 			return struct{}{}, checkErr
 		}
+		if command.Operation == protocol.NativeTaskReadOp {
+			var q protocol.NativeTaskQuery
+			if protocol.DecodeStrict(command.Body, &q, protocol.MaxFrameBytes) != nil {
+				return struct{}{}, domain.ErrInvalid
+			}
+			if checkErr := checkKnownNativeTask(ctx, tx, actor, binding.Route, q.TaskID); checkErr != nil {
+				return struct{}{}, checkErr
+			}
+		}
 		return struct{}{}, acquireRouting(ctx, tx, input, func() error { return nil })
 	})
 	return err
 }
 
 func validateWorkspaceCommand(scopes domain.ScopeSet, command protocol.Command) error {
+	if command.Operation == protocol.NativeTaskReadOp || command.Operation == protocol.NativeCatalogReadOp {
+		return validateNativeMetadataCommand(scopes, command)
+	}
 	if command.Operation == protocol.ProviderModels {
 		var request protocol.ModelQuery
 		if !scopes.Has(domain.TaskDispatch) || protocol.DecodeStrict(command.Body, &request, protocol.MaxFrameBytes) != nil || request.Validate() != nil {
@@ -79,12 +91,16 @@ func validateWorkspaceCommand(scopes domain.ScopeSet, command protocol.Command) 
 	}
 	if command.Operation == protocol.SelectProject {
 		var request protocol.SelectionRequest
-		if protocol.DecodeStrict(command.Body, &request, protocol.MaxFrameBytes) != nil || request.Validate() != nil {
+		if !scopes.Has(domain.TaskDispatch) || protocol.DecodeStrict(command.Body, &request, protocol.MaxFrameBytes) != nil || request.Validate() != nil {
 			return domain.ErrInvalid
 		}
 		return nil
 	}
-	if !command.Operation.Filesystem() || !scopes.Has(domain.TaskRead) {
+	return validateFilesystemMetadataCommand(scopes, command)
+}
+
+func validateFilesystemMetadataCommand(scopes domain.ScopeSet, command protocol.Command) error {
+	if !command.Operation.Filesystem() || !scopes.Has(domain.TaskRead) || !scopes.Has(domain.TaskDispatch) {
 		return domain.ErrInvalid
 	}
 	var request protocol.FilesystemRequest
@@ -92,4 +108,22 @@ func validateWorkspaceCommand(scopes domain.ScopeSet, command protocol.Command) 
 		return domain.ErrInvalid
 	}
 	return nil
+}
+
+func validateNativeMetadataCommand(scopes domain.ScopeSet, command protocol.Command) error {
+	if command.Operation == protocol.NativeTaskReadOp {
+		var q protocol.NativeTaskQuery
+		if !scopes.Has(domain.TaskRead) || protocol.DecodeStrict(command.Body, &q, protocol.MaxFrameBytes) != nil || q.Validate() != nil {
+			return domain.ErrInvalid
+		}
+		return nil
+	}
+	if command.Operation == protocol.NativeCatalogReadOp {
+		var q protocol.NativeCatalogQuery
+		if !scopes.Has(domain.TaskRead) || protocol.DecodeStrict(command.Body, &q, protocol.MaxFrameBytes) != nil || q.Validate() != nil {
+			return domain.ErrInvalid
+		}
+		return nil
+	}
+	return domain.ErrInvalid
 }

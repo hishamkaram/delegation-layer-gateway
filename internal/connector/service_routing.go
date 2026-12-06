@@ -202,7 +202,7 @@ func (s *Service) claimControl(ctx context.Context, j *job) (protocol.Frame, err
 		return protocol.Frame{}, ErrPending
 	}
 	if len(s.routing.calls) >= protocol.MaxActiveControls {
-		return protocol.Frame{}, ErrCapacity
+		return protocol.Frame{}, capacity("connector_active_controls_full")
 	}
 	s.routing.calls[j.call] = false
 	s.routing.claimsStarted = true

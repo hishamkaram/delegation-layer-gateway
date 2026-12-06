@@ -27,7 +27,12 @@ func oldProfileFixture(t *testing.T) (*gatewayFixture, profile, []byte) {
 		t.Fatal(err)
 	}
 	current.Workspaces[0].Enabled = false
-	legacy := legacyProfileDocument{profile: current}
+	legacy := legacyProfileDocument{legacyProfileV3: legacyProfileV3{
+		Version: current.Version, Issuer: current.Issuer, Descriptor: current.Descriptor,
+		DelegateExecutable: current.DelegateExecutable, DelegateRoot: current.DelegateRoot,
+		DelegateRootContext: current.DelegateRootContext, DeviceName: current.DeviceName,
+		PrivateCAFile: current.PrivateCAFile, Pins: current.Pins,
+	}}
 	legacy.Version = 2
 	legacy.Providers = []json.RawMessage{json.RawMessage(`{"provider":"private-policy-canary","permissions":["read-only"],"max_budget_seconds":1}`)}
 	for _, workspace := range current.Workspaces {
@@ -50,7 +55,7 @@ func TestProfileMigrationRequiresAcceptanceAndPreservesDisabledHistory(t *testin
 		t.Fatal("old profile executed without explicit migration", err)
 	}
 	preview, err := PreviewProfileMigration(t.Context(), directory)
-	if err != nil || preview != (ProfileMigrationPreview{FromVersion: 2, ToVersion: 3, GatewayID: original.Descriptor.GatewayID, Workspaces: 1, DisabledWorkspaces: 1, Pins: 1, ExecutionPolicies: 2}) {
+	if err != nil || preview != (ProfileMigrationPreview{FromVersion: 2, ToVersion: 4, GatewayID: original.Descriptor.GatewayID, Workspaces: 1, DisabledWorkspaces: 1, Pins: 1, ExecutionPolicies: 2}) {
 		t.Fatal("migration preview lost metadata", preview, err)
 	}
 	if _, err = MigrateProfile(t.Context(), ProfileMigrationOptions{ProfileDirectory: directory}); !errors.Is(err, ErrMigrationAcceptanceRequired) {
@@ -79,7 +84,8 @@ func TestProfileMigrationRequiresAcceptanceAndPreservesDisabledHistory(t *testin
 			t.Error(err)
 		}
 	}()
-	original.Version = 3
+	original.Version = 4
+	original.Access = AccessPolicy{Mode: AccessWorkspaces, Revision: 1}
 	if !reflect.DeepEqual(*store.value, original) {
 		t.Fatal("migration changed source, workspace approval/revision or immutable pins")
 	}

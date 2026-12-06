@@ -111,13 +111,14 @@ func (t bearerTransport) RoundTrip(request *http.Request) (*http.Response, error
 }
 
 type fixtureLink struct {
-	store       *registry.Store
-	now         func() time.Time
-	nextRequest int
-	snapshot    gateway.LinkSnapshot
-	err         error
-	commands    []protocol.Command
-	observation func(*protocol.TaskObservation)
+	reserveError error
+	store        *registry.Store
+	now          func() time.Time
+	nextRequest  int
+	snapshot     gateway.LinkSnapshot
+	err          error
+	commands     []protocol.Command
+	observation  func(*protocol.TaskObservation)
 }
 
 func (l *fixtureLink) Snapshot(device domain.DeviceID) (gateway.LinkSnapshot, error) {
@@ -131,6 +132,9 @@ func (l *fixtureLink) Snapshot(device domain.DeviceID) (gateway.LinkSnapshot, er
 }
 
 func (l *fixtureLink) Reserve(_ context.Context, device domain.DeviceID, operation domain.OperationID, command protocol.Command) (gateway.Reservation, error) {
+	if l.reserveError != nil {
+		return nil, l.reserveError
+	}
 	if device != l.snapshot.Credential.Device {
 		return nil, domain.Reject(domain.NotFound)
 	}
@@ -265,6 +269,11 @@ func newRecordedFixture(t *testing.T, count int, recorder Recorder) *fixture {
 
 func newConfiguredFixture(t *testing.T, count int, recorder Recorder, configure func(*Options)) *fixture {
 	t.Helper()
+	return newHTTPFixture(t, count, recorder, configure, nil)
+}
+
+func newHTTPFixture(t *testing.T, count int, recorder Recorder, configure func(*Options), wrap func(http.Handler) http.Handler) *fixture {
+	t.Helper()
 	f := &fixture{clock: &fixtureClock{value: time.Now().UTC().Truncate(time.Second)}, link: &fixtureLink{}}
 	store, err := registry.Create(t.Context(), filepath.Join(t.TempDir(), "registry.sqlite"), registry.CreateOptions{Admin: fixtureAdmin{}})
 	f.store = checked(t, store, err)
@@ -293,9 +302,13 @@ func newConfiguredFixture(t *testing.T, count int, recorder Recorder, configure 
 	}
 	adapter, err := New(options)
 	f.adapter = checked(t, adapter, err)
-	guard, err := httpguard.New(httpguard.Options{PublicOrigin: f.server.URL, ConcurrentRequests: 128, Timeout: 35 * time.Second, MaxBodyBytes: 1 << 20})
+	guard, err := httpguard.New(httpguard.Options{PublicOrigin: f.server.URL, ConcurrentRequests: 128, Timeout: options.Timeout + 5*time.Second, MaxBodyBytes: 1 << 20})
 	secure := checked(t, guard, err)
-	mux.Handle("/mcp", secure.Wrap(f.adapter.Handler()))
+	handler := f.adapter.Handler()
+	if wrap != nil {
+		handler = wrap(handler)
+	}
+	mux.Handle("/mcp", secure.Wrap(handler))
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", secure.Wrap(f.adapter.Metadata()))
 	return f
 }

@@ -68,8 +68,8 @@ func checkedClientConfig(config ClientConfig) (ClientConfig, error) {
 }
 
 func validClientCapabilities(config ClientConfig) bool {
-	if config.WireVersion == protocol.WireVersion2 {
-		return config.Capabilities.ObservedAt.IsZero() && len(config.Capabilities.Projects) == 0 && config.CapabilitiesV2 != nil && config.CapabilitiesV2.Validate() == nil
+	if protocol.WorkspaceWire(config.WireVersion) {
+		return config.Capabilities.ObservedAt.IsZero() && len(config.Capabilities.Projects) == 0 && config.CapabilitiesV2 != nil && config.CapabilitiesV2.ValidateVersion(config.WireVersion) == nil
 	}
 	return config.CapabilitiesV2 == nil && config.Capabilities.Validate() == nil
 }
@@ -124,6 +124,7 @@ func dial(ctx context.Context, config ClientConfig, client *http.Client, now fun
 		s.stop(checkErr)
 		return nil, errors.Join(checkErr, s.closeFailure())
 	}
+	conn.SetReadLimit(int64(protocol.FrameReadLimit(s.wireVersion)))
 	close(s.ready)
 	go s.run(ctx)
 	return c, nil
@@ -131,9 +132,10 @@ func dial(ctx context.Context, config ClientConfig, client *http.Client, now fun
 
 func (c *Client) handshake(ctx context.Context, config ClientConfig) error {
 	s := c.session
-	kind, data, err := s.conn.Read(ctx)
+	kind, data, release, err := s.readFrameBytes(ctx, protocol.MaxFrameBytes)
+	defer release()
 	if err != nil {
-		return fail(ErrOffline, err)
+		return frameReadError(err)
 	}
 	if kind != websocket.MessageText {
 		return fail(ErrProtocol, nil)
@@ -150,7 +152,7 @@ func (c *Client) handshake(ctx context.Context, config ClientConfig) error {
 	if checkErr := s.writeHandshake(ctx, frame); checkErr != nil {
 		return checkErr
 	}
-	if s.wireVersion == protocol.WireVersion2 {
+	if protocol.WorkspaceWire(s.wireVersion) {
 		return c.handshakeCapabilitiesV2(ctx, config.CapabilitiesV2)
 	}
 	report, err := c.handshakeCapabilities(ctx, config.Capabilities)

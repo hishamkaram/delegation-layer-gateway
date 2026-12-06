@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
 
@@ -39,6 +40,8 @@ type cliFilesystemRequest struct {
 	Limit              int             `json:"limit,omitempty"`
 	Offset             int64           `json:"offset,omitempty"`
 	ExpectedVersion    string          `json:"expected_version,omitempty"`
+	Path               string          `json:"path,omitempty"`
+	PathBase64         string          `json:"path_base64,omitempty"`
 }
 
 func (a *Adapter) decodeFilesystem(ctx context.Context, r request) (request, error) {
@@ -56,6 +59,9 @@ func (a *Adapter) decodeFilesystem(ctx context.Context, r request) (request, err
 	r.project = Project{Root: snapshot.RootDirectory, RootToken: snapshot.RootContext}
 	r.filesystem = &input
 	if r.command.Operation != protocol.FilesystemScopes {
+		if err = checkSelectionAccess(snapshot, input.Selection); err != nil {
+			return request{}, err
+		}
 		scope, err := selectFilesystemScope(snapshot, input.Selection.ScopeID)
 		if err != nil {
 			return request{}, err
@@ -67,6 +73,11 @@ func (a *Adapter) decodeFilesystem(ctx context.Context, r request) (request, err
 
 func selectFilesystemScope(snapshot WorkspaceSnapshot, id string) (filesystemScope, error) {
 	switch id {
+	case protocol.DeviceFilesystemScope:
+		if snapshot.Access.Validate() != nil || snapshot.Access.Mode != domain.AccessUnrestricted {
+			return filesystemScope{}, errAccessDenied
+		}
+		return filesystemScope{Kind: "device"}, nil
 	case protocol.UserTempScope:
 		return filesystemScope{Kind: "user_temp"}, nil
 	case protocol.SharedTempScope:
@@ -78,6 +89,19 @@ func selectFilesystemScope(snapshot WorkspaceSnapshot, id string) (filesystemSco
 		}
 	}
 	return filesystemScope{}, ErrConflict
+}
+
+func checkSelectionAccess(snapshot WorkspaceSnapshot, selection protocol.FileSelection) error {
+	if !selection.Device() {
+		return nil
+	}
+	if snapshot.Access.Validate() != nil || snapshot.Access.Mode != domain.AccessUnrestricted {
+		return errAccessDenied
+	}
+	if snapshot.Access.Revision != selection.AccessRevision {
+		return errAccessChanged
+	}
+	return nil
 }
 
 func (r request) filesystemStartGuard(ctx context.Context) (func() error, error) {
@@ -96,7 +120,13 @@ func (r request) checkFilesystemSnapshot(snapshot WorkspaceSnapshot) error {
 		return ErrConflict
 	}
 	if r.command.Operation == protocol.FilesystemScopes {
+		if r.readAccess != (domain.AccessPolicy{}) && snapshot.Access != r.readAccess {
+			return errAccessChanged
+		}
 		return nil
+	}
+	if err := checkSelectionAccess(snapshot, r.filesystem.Selection); err != nil {
+		return err
 	}
 	scope, err := selectFilesystemScope(snapshot, r.filesystem.Selection.ScopeID)
 	if err != nil {
@@ -113,7 +143,11 @@ func (a *Adapter) executeFilesystem(ctx context.Context, r request, owner *contr
 	if err != nil {
 		return failed(r.command.Operation, err)
 	}
-	if !slices.Contains(root.Features, protocol.FeatureFilesystem) {
+	feature := protocol.FeatureFilesystem
+	if r.filesystem.Selection.Device() {
+		feature = protocol.FeatureDeviceFilesystem
+	}
+	if !slices.Contains(root.Features, feature) {
 		return failed(r.command.Operation, ErrUnsupported)
 	}
 	response, err := a.runFilesystem(ctx, r, owner)
@@ -133,7 +167,28 @@ func (a *Adapter) executeFilesystem(ctx context.Context, r request, owner *contr
 	if result.ValidateFor(r.command.Operation, *r.filesystem) != nil {
 		return failed(r.command.Operation, ErrEvidence)
 	}
+	if r.command.Operation == protocol.FilesystemScopes {
+		r, err = appendDeviceScope(ctx, r, &result, root.Features)
+		if err != nil {
+			return failed(r.command.Operation, err)
+		}
+	}
+
 	return a.publishMetadata(ctx, r, result)
+}
+
+func appendDeviceScope(ctx context.Context, r request, result *protocol.FilesystemResponse, features []string) (request, error) {
+	state, err := r.config.ProjectStore.Snapshot(ctx)
+	if err != nil {
+		return r, err
+	}
+	if state.Access.Validate() == nil {
+		r.readAccess = state.Access
+	}
+	if state.Access.Mode == domain.AccessUnrestricted && state.Access.Validate() == nil && slices.Contains(features, protocol.FeatureDeviceFilesystem) {
+		result.Scopes.Scopes = append(result.Scopes.Scopes, protocol.FilesystemScope{ID: protocol.DeviceFilesystemScope, Kind: "device", Name: protocol.DeviceFilesystemScope})
+	}
+	return r, nil
 }
 
 func filesystemAction(operation protocol.Operation) (string, error) {
@@ -148,7 +203,7 @@ func filesystemAction(operation protocol.Operation) (string, error) {
 		return "inspect", nil
 	case protocol.InspectGit:
 		return "git", nil
-	case protocol.ProviderModels, protocol.SelectProject, protocol.ContextInspect, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
+	case protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction, protocol.ProviderModels, protocol.SelectProject, protocol.ContextInspect, protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.OriginBarrier, protocol.OriginInventory, protocol.OriginReopen, protocol.ResolveProject:
 		return "", ErrEvidence
 	default:
 		return "", ErrEvidence
@@ -182,6 +237,9 @@ func normalizedFilesystemResponse(operation protocol.Operation, response *cliFil
 func (a *Adapter) runFilesystem(ctx context.Context, r request, owner *controlOwner) (cliResponse, error) {
 	input := r.filesystem
 	selection := cliFilesystemRequest{ExpectedRoot: r.project.RootToken, Scope: r.filesystemScope, RelativePath: input.Selection.RelativePath, RelativePathBase64: input.Selection.RelativePathBase64, Cursor: input.Cursor, Limit: input.Limit, Offset: input.Offset, ExpectedVersion: input.ExpectedVersion}
+	if input.Selection.Device() {
+		selection.Path, selection.PathBase64 = input.Selection.AbsolutePath, input.Selection.AbsolutePathBase64
+	}
 	if r.command.Operation == protocol.FilesystemScopes {
 		selection.Scope = filesystemScope{}
 	}

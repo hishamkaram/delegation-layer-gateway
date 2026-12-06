@@ -85,7 +85,7 @@ func missingDestinationMappings(ctx context.Context, tx *sql.Tx, destination dom
 	var missing int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o
 		WHERE o.device=? AND o.root_guard=? AND o.reserved=1
-		AND coalesce(json_extract(o.correlation,'$.RequestVersion'),0)<>4 AND NOT EXISTS(
+		AND coalesce(json_extract(o.correlation,'$.RequestVersion'),0) NOT IN (4,5) AND NOT EXISTS(
 	 SELECT 1 FROM administrative_routes a
 	 JOIN devices d ON d.id=a.device
 	 JOIN credentials c ON c.device=d.id

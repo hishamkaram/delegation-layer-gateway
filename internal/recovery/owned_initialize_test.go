@@ -180,7 +180,7 @@ func (f *ownedRecoveryTLS) response(t *testing.T, command protocol.Command, prog
 		return f.reopenResponse(t, command, progress)
 	case protocol.Admit, protocol.Continue, protocol.Resolve, protocol.ResumeExisting, protocol.FenceAbsent, protocol.Status, protocol.Collect, protocol.ResultChunk, protocol.Cancel, protocol.ResolveProject:
 		t.Fatal("task or project resolution crossed root initialization")
-	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels:
+	case protocol.SelectProject, protocol.FilesystemScopes, protocol.ListDirectory, protocol.ReadFile, protocol.InspectFile, protocol.InspectGit, protocol.ProviderModels, protocol.NativeTaskReadOp, protocol.NativeCatalogReadOp, protocol.ReplyInteraction, protocol.SteerInteraction:
 		t.Fatal("unexpected root operation")
 	}
 	t.Fatal("unexpected root operation")

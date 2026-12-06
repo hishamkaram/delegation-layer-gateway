@@ -62,4 +62,10 @@ JWT rejection and local revocation independently.
 
 An accelerated clock test, a configured 30-day lifetime, local MCP success and
 one successful cloud login do not prove a week of cloud-client usability.
-Current candidate's seven-day live proof is **Unverified** and remains a PR gate.
+Seven-day Cloud usability remains **Unverified** and is a separate follow-up,
+not a gate for the current Native-parity release. The operator approved this
+scope on 6 December 2026; this release claims only the
+[recorded Codex and read/error acceptance](verification.md#december-6-codex-and-paired-source-verification).
+The follow-up still requires the actual elapsed-time and refresh evidence above
+for both clients. This scope decision does not establish refresh success or
+seven-day usability.

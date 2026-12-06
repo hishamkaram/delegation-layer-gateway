@@ -395,26 +395,45 @@ func TestSocketIPRateLimitIgnoresForwardedClaims(t *testing.T) {
 	}
 }
 
+func TestConstructorPublishesSupportedWireVersionThree(t *testing.T) {
+	f := newFixture(t, domain.ScopeSet{domain.DeviceEnroll}, func(options *Options) {
+		options.Descriptor.SupportedWireVersions = []int{3}
+	})
+	status, _, body := request(t, f, http.MethodGet, contract.DescriptorPath, nil, nil)
+	var got contract.Descriptor
+	if status != http.StatusOK || protocol.DecodeStrict(body, &got, contract.MaxBodyBytes) != nil || len(got.SupportedWireVersions) != 1 || got.SupportedWireVersions[0] != 3 || f.calls.Load() != 0 {
+		t.Fatal("supported wire version three was rejected, changed, or invoked management")
+	}
+}
+
 func TestConstructorRejectsPrivateCAAndChangedOrigins(t *testing.T) {
 	f := newFixture(t, domain.ScopeSet{domain.DeviceEnroll}, nil)
-	for _, change := range []func(*Options){
-		func(v *Options) {
+	for _, test := range []struct {
+		name   string
+		change func(*Options)
+	}{
+		{"private key", func(v *Options) {
 			v.Descriptor.DeviceCAPEM = "-----BEGIN PRIVATE KEY-----\nPRIVATE_SECRET\n-----END PRIVATE KEY-----"
-		},
-		func(v *Options) { v.Descriptor.DeviceCAPEM = "PRIVATE_SECRET\n" + v.Descriptor.DeviceCAPEM },
-		func(v *Options) {
+		}},
+		{"secret prefix", func(v *Options) { v.Descriptor.DeviceCAPEM = "PRIVATE_SECRET\n" + v.Descriptor.DeviceCAPEM }},
+		{"malformed certificate prefix", func(v *Options) {
 			v.Descriptor.DeviceCAPEM = "-----BEGIN CERTIFICATE-----\nPRIVATE_SECRET\n-----END CERTIFICATE-----\n" + v.Descriptor.DeviceCAPEM
-		},
-		func(v *Options) { v.Descriptor.Audience = "https://other.example/mcp" },
-		func(v *Options) { v.Descriptor.DeviceWSSURL = "wss://other.example/device" },
-		func(v *Options) { v.Descriptor.SupportedWireVersions = []int{3} },
-		func(v *Options) { v.Descriptor.EnrollmentURL += "?token=PRIVATE_SECRET" },
-		func(v *Options) { v.ConcurrentRequests = 129 },
+		}},
+		{"changed audience", func(v *Options) { v.Descriptor.Audience = "https://other.example/mcp" }},
+		{"changed WSS origin", func(v *Options) { v.Descriptor.DeviceWSSURL = "wss://other.example/device" }},
+		{"unsupported wire version", func(v *Options) { v.Descriptor.SupportedWireVersions = []int{4} }},
+		{"mixed unsupported wire version", func(v *Options) { v.Descriptor.SupportedWireVersions = []int{1, 4} }},
+		{"duplicate supported wire version", func(v *Options) { v.Descriptor.SupportedWireVersions = []int{3, 3} }},
+		{"empty wire versions", func(v *Options) { v.Descriptor.SupportedWireVersions = nil }},
+		{"secret enrollment query", func(v *Options) { v.Descriptor.EnrollmentURL += "?token=PRIVATE_SECRET" }},
+		{"concurrency limit", func(v *Options) { v.ConcurrentRequests = 129 }},
 	} {
-		input := f.options
-		change(&input)
-		if _, err := New(input); err == nil || strings.Contains(err.Error(), "PRIVATE_SECRET") {
-			t.Fatal("invalid descriptor admitted or private configuration reflected")
-		}
+		t.Run(test.name, func(t *testing.T) {
+			input := f.options
+			test.change(&input)
+			if _, err := New(input); err == nil || strings.Contains(err.Error(), "PRIVATE_SECRET") {
+				t.Fatal("invalid descriptor admitted or private configuration reflected")
+			}
+		})
 	}
 }

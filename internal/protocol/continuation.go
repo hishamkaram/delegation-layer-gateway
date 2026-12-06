@@ -51,5 +51,5 @@ func (c Continuation) Validate() error {
 }
 
 func (c Continuation) sameExecutionContext() bool {
-	return c.Task.Route.Validate() == nil && c.Predecessor.Route.Validate() == nil && c.Task.Origin.Binding != "" && c.Task.TaskID != c.Predecessor.TaskID && c.Task.Origin.OperationID != c.Predecessor.Origin.OperationID && c.Task.Context == c.Predecessor.Context && c.Task.Route.WorkspaceGuard == c.Predecessor.Route.WorkspaceGuard && c.Task.Origin.GatewayID == c.Predecessor.Origin.GatewayID && c.Task.Origin.PrincipalRef == c.Predecessor.Origin.PrincipalRef
+	return c.Task.Route.Validate() == nil && c.Predecessor.Route.Validate() == nil && c.Task.Origin.Binding != "" && c.Task.TaskID != c.Predecessor.TaskID && c.Task.Origin.OperationID != c.Predecessor.Origin.OperationID && c.Task.Context == c.Predecessor.Context && c.Task.Route.WorkspaceGuard == c.Predecessor.Route.WorkspaceGuard && c.Task.Route.DevicePath == c.Predecessor.Route.DevicePath && c.Task.Origin.GatewayID == c.Predecessor.Origin.GatewayID && c.Task.Origin.PrincipalRef == c.Predecessor.Origin.PrincipalRef
 }

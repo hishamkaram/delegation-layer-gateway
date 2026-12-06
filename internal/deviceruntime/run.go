@@ -261,10 +261,16 @@ func connectionConfig(ctx context.Context, cfg Configuration, certificate *x509.
 	result := transport.ClientConfig{URL: cfg.WSSURL().String(), GatewayID: cfg.Adapter().GatewayID, Certificate: certificate, Routing: service}
 	if adapter.WorkspaceMode() {
 		report, err := adapter.CapabilitiesV2(ctx)
+		if adapter.NativeParity() {
+			report, err = adapter.CapabilitiesV3(ctx)
+		}
 		if err != nil {
 			return transport.ClientConfig{}, err
 		}
 		result.WireVersion = protocol.WireVersion2
+		if adapter.NativeParity() {
+			result.WireVersion = protocol.WireVersion3
+		}
 		result.CapabilitiesV2 = &report
 	} else {
 		result.Capabilities = adapter.Capabilities()

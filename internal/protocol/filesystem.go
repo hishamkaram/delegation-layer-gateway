@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 )
 
 const (
@@ -19,18 +21,31 @@ const (
 	UserTempScope              = "system-user-temp"
 	MaxDirectoryEntries        = 100
 	MaxFileReadBytes           = 65536
+	DeviceFilesystemScope      = "device-filesystem"
+	FeatureDeviceFilesystem    = "device-filesystem-v1"
+	FeatureGatewayPermissionV2 = "gateway-permission-default-v2"
 )
 
-// FileSelection addresses a saved local approval or an automatic OS temp scope.
-// It never accepts a local absolute path, executable or Native context token.
+// FileSelection addresses an approval/temp scope or a revision-bound device path.
+// Version two preserves exact absolute bytes; Native owns OS resolution.
 // Base64 preserves Unix names that JSON cannot represent losslessly.
 type FileSelection struct {
 	ScopeID            string `json:"scope_id"`
 	RelativePath       string `json:"relative_path,omitempty"`
 	RelativePathBase64 string `json:"relative_path_base64,omitempty"`
+	Version            int    `json:"version,omitempty"`
+	AbsolutePath       string `json:"absolute_path,omitempty"`
+	AbsolutePathBase64 string `json:"absolute_path_base64,omitempty"`
+	AccessRevision     uint64 `json:"access_revision,omitempty"`
 }
 
 func (s FileSelection) Path() (string, error) {
+	if s.Version == 2 {
+		return s.devicePath()
+	}
+	if s.Version != 0 || s.ScopeID == DeviceFilesystemScope || s.AbsolutePath != "" || s.AbsolutePathBase64 != "" || s.AccessRevision != 0 {
+		return "", ErrInvalid
+	}
 	if !identifier(s.ScopeID) || (s.RelativePath != "" && s.RelativePathBase64 != "") {
 		return "", ErrInvalid
 	}
@@ -45,6 +60,27 @@ func (s FileSelection) Path() (string, error) {
 		return "", ErrInvalid
 	}
 	return value, nil
+}
+
+func (s FileSelection) Device() bool { return s.Version == 2 && s.ScopeID == DeviceFilesystemScope }
+
+func (s FileSelection) devicePath() (string, error) {
+	if !s.Device() || s.AccessRevision == 0 || s.RelativePath != "" || s.RelativePathBase64 != "" || (s.AbsolutePath == "") == (s.AbsolutePathBase64 == "") {
+		return "", ErrInvalid
+	}
+	value, err := domain.DecodeDevicePath(s.AbsolutePath, s.AbsolutePathBase64)
+	if err != nil {
+		return "", ErrInvalid
+	}
+	return value, nil
+}
+
+func (s FileSelection) DomainSelector() domain.RequestSelector {
+	return domain.RequestSelector{ScopeID: s.ScopeID, RelativePath: s.RelativePath, RelativePathBase64: s.RelativePathBase64, Version: s.Version, AbsolutePath: s.AbsolutePath, AbsolutePathBase64: s.AbsolutePathBase64, AccessRevision: s.AccessRevision}
+}
+
+func FileSelectionFromDomain(s domain.RequestSelector) FileSelection {
+	return FileSelection{ScopeID: s.ScopeID, RelativePath: s.RelativePath, RelativePathBase64: s.RelativePathBase64, Version: s.Version, AbsolutePath: s.AbsolutePath, AbsolutePathBase64: s.AbsolutePathBase64, AccessRevision: s.AccessRevision}
 }
 
 func (s FileSelection) decodedPath() (string, error) {
@@ -103,7 +139,7 @@ func (r FilesystemRequest) ValidateFor(operation Operation) error {
 		}
 	case InspectFile, InspectGit:
 		return r.validateInspectionOptions()
-	case ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
+	case NativeTaskReadOp, NativeCatalogReadOp, ReplyInteraction, SteerInteraction, ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
 		OriginBarrier, OriginInventory, OriginReopen, ResolveProject, SelectProject, ProviderModels:
 		return ErrInvalid
 	default:
@@ -135,13 +171,15 @@ func (r FilesystemRequest) validateFields(operation Operation) error {
 // FilesystemResponse mirrors Native's typed read-only result. Relative names
 // and requested bytes are response data; they must never enter diagnostics.
 type FilesystemResponse struct {
-	SchemaVersion int                     `json:"schema_version"`
-	Operation     string                  `json:"operation"`
-	ObservedAt    time.Time               `json:"observed_at"`
-	List          *DirectoryPage          `json:"list,omitempty"`
-	Read          *FileRange              `json:"read,omitempty"`
-	Inspect       *FileInspection         `json:"inspect,omitempty"`
-	Scopes        *FilesystemScopesResult `json:"scopes,omitempty"`
+	SchemaVersion      int                     `json:"schema_version"`
+	Operation          string                  `json:"operation"`
+	ObservedAt         time.Time               `json:"observed_at"`
+	List               *DirectoryPage          `json:"list,omitempty"`
+	Read               *FileRange              `json:"read,omitempty"`
+	Inspect            *FileInspection         `json:"inspect,omitempty"`
+	Scopes             *FilesystemScopesResult `json:"scopes,omitempty"`
+	SelectedPathBase64 string                  `json:"selected_path_base64,omitempty"`
+	SelectedPath       *string                 `json:"selected_path,omitempty"`
 }
 
 type FileEntry struct {
@@ -154,6 +192,20 @@ type FileEntry struct {
 	ModifiedAt         time.Time      `json:"modified_at"`
 	Version            string         `json:"version"`
 	Git                *GitInspection `json:"git,omitempty"`
+	Path               *string        `json:"path,omitempty"`
+	PathBase64         string         `json:"path_base64,omitempty"`
+}
+
+type fileEntryJSON FileEntry
+
+func (e FileEntry) MarshalJSON() ([]byte, error) {
+	if e.PathBase64 != "" {
+		return Encode(struct {
+			fileEntryJSON
+			RelativePathBase64 *string `json:"relative_path_base64,omitempty"`
+		}{fileEntryJSON: fileEntryJSON(e)}, MaxReadResponseBytes)
+	}
+	return Encode(fileEntryJSON(e), MaxReadResponseBytes)
 }
 
 type DirectoryPage struct {
@@ -220,7 +272,7 @@ func (r FilesystemResponse) ValidateFor(operation Operation, request FilesystemR
 			return ErrInvalid
 		}
 		return r.Scopes.validate()
-	case ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
+	case NativeTaskReadOp, NativeCatalogReadOp, ReplyInteraction, SteerInteraction, ContextInspect, Admit, Continue, Resolve, ResumeExisting, FenceAbsent, Status, Collect, ResultChunk, Cancel,
 		OriginBarrier, OriginInventory, OriginReopen, ResolveProject, SelectProject, ProviderModels:
 		return ErrInvalid
 	default:
@@ -229,7 +281,28 @@ func (r FilesystemResponse) ValidateFor(operation Operation, request FilesystemR
 }
 
 func (r FilesystemResponse) validateHeader(operation Operation, request FilesystemRequest) error {
-	if request.ValidateFor(operation) != nil || r.SchemaVersion != 1 || r.ObservedAt.IsZero() {
+	if request.ValidateFor(operation) != nil || r.ObservedAt.IsZero() {
+		return ErrInvalid
+	}
+	if request.Selection.Device() {
+		if r.SchemaVersion != 2 || r.validateSelectedPath() != nil {
+			return ErrInvalid
+		}
+	} else if r.SchemaVersion != 1 || r.SelectedPathBase64 != "" || r.SelectedPath != nil {
+		return ErrInvalid
+	}
+	return r.validatePayloadShape(request.Selection.Device())
+}
+
+func (r FilesystemResponse) validatePayloadShape(device bool) error {
+	if r.List != nil {
+		for _, entry := range r.List.Entries {
+			if (entry.PathBase64 != "") != device {
+				return ErrInvalid
+			}
+		}
+	}
+	if r.Inspect != nil && (r.Inspect.Entry.PathBase64 != "") != device {
 		return ErrInvalid
 	}
 	count := 0
@@ -251,6 +324,14 @@ func (r FilesystemResponse) validateHeader(operation Operation, request Filesyst
 	return nil
 }
 
+func (r FilesystemResponse) validateSelectedPath() error {
+	value, err := domain.DecodeDevicePath("", r.SelectedPathBase64)
+	if err != nil || !matchesOptionalText(r.SelectedPath, []byte(value)) {
+		return ErrInvalid
+	}
+	return nil
+}
+
 func (r FilesystemResponse) validateInspection(operation Operation) error {
 	expected := "inspect"
 	if operation == InspectGit {
@@ -266,7 +347,7 @@ func (r FilesystemResponse) validateInspection(operation Operation) error {
 }
 
 func (r FilesystemScopesResult) validate() error {
-	if len(r.Scopes) > MaxWorkspaces+2 {
+	if len(r.Scopes) > MaxWorkspaces+3 {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool)
@@ -284,7 +365,7 @@ func (s FilesystemScope) validate() error {
 		return ErrInvalid
 	}
 	switch s.Kind {
-	case "workspace", "user_temp", "shared_temp":
+	case "workspace", "user_temp", "shared_temp", "device":
 		return nil
 	default:
 		return ErrInvalid
@@ -315,6 +396,19 @@ func (e FileEntry) validateName() error {
 }
 
 func (e FileEntry) validateRelativePath() error {
+	if e.PathBase64 != "" {
+		if e.RelativePath != nil || e.RelativePathBase64 != "" {
+			return ErrInvalid
+		}
+		value, err := (FileSelection{Version: 2, ScopeID: DeviceFilesystemScope, AccessRevision: 1, AbsolutePathBase64: e.PathBase64}).Path()
+		if err != nil || !matchesOptionalText(e.Path, []byte(value)) {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if e.Path != nil {
+		return ErrInvalid
+	}
 	selection := FileSelection{ScopeID: "scope", RelativePathBase64: e.RelativePathBase64}
 	value, err := selection.Path()
 	if err != nil || !matchesOptionalText(e.RelativePath, []byte(value)) {

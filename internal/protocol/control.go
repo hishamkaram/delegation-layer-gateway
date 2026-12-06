@@ -160,17 +160,33 @@ type ResultRange struct {
 // ValidateFor checks a verified range's descriptor, exact cursor arithmetic and
 // decoded bound before bytes can leave the currently authorized response path.
 func (r ResultRange) ValidateFor(request RangeRequest) error {
-	if request.Validate() != nil || r.Descriptor != request.Descriptor || r.Offset != request.Offset || len(r.DataBase64) > base64.StdEncoding.EncodedLen(request.Limit) {
+	if request.Validate() != nil {
+		return ErrInvalid
+	}
+	return r.ValidateDataFor(request.Descriptor, request.Offset, request.Limit)
+}
+
+// ValidateDataFor verifies bytes/cursors for both attributed and root-guarded
+// Native reads. Callers independently validate their own task authority.
+func (r ResultRange) ValidateDataFor(descriptor Descriptor, offset int64, limit int) error {
+	if !r.validRangeHeader(descriptor, offset, limit) {
 		return ErrInvalid
 	}
 	data, err := base64.StdEncoding.Strict().DecodeString(r.DataBase64)
-	if err != nil || len(data) > request.Limit || int64(len(data)) > r.Descriptor.Length-r.Offset {
+	if err != nil || len(data) > limit || int64(len(data)) > r.Descriptor.Length-r.Offset {
 		return ErrInvalid
 	}
 	if r.NextOffset != r.Offset+int64(len(data)) || r.EOF != (r.NextOffset == r.Descriptor.Length) || (!r.EOF && len(data) == 0) {
 		return ErrInvalid
 	}
 	return nil
+}
+
+func (r ResultRange) validRangeHeader(descriptor Descriptor, offset int64, limit int) bool {
+	if descriptor.Validate() != nil || offset < 0 || offset > descriptor.Length || limit < 1 || limit > 65536 || r.Descriptor != descriptor || r.Offset != offset || len(r.DataBase64) > base64.StdEncoding.EncodedLen(limit) {
+		return false
+	}
+	return true
 }
 
 func guardToken(value string) bool {

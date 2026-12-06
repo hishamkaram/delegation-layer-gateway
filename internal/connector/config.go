@@ -24,7 +24,10 @@ const (
 )
 
 var (
-	errNativeArguments = errors.New("invalid_native_arguments")
+	errNativeArguments    = errors.New("invalid_native_arguments")
+	errIncompatibleNative = errors.New("incompatible_native_features")
+	errAccessDenied       = errors.New("local_access_restricted")
+	errAccessChanged      = errors.New("local_access_revision_changed")
 
 	ErrConfiguration = errors.New("connector_invalid_configuration")
 	ErrPending       = errors.New("pending")
@@ -49,7 +52,11 @@ type (
 		Projects           []Project
 		// ProjectStore enables the opt-in workspace protocol. It is exclusive
 		// with static Projects and remains the local approval/pin-history authority.
-		ProjectStore   ProjectStore
+		ProjectStore ProjectStore
+		// NativeParity opts a schema-4 SDK runtime into the versioned Native
+		// executable contracts and wire v3. Static legacy configurations retain
+		// their original CLI/wire semantics.
+		NativeParity   bool
 		ControlTimeout time.Duration
 	}
 )
@@ -101,6 +108,9 @@ func checkConfigPaths(input Config) error {
 }
 
 func validProjectMode(input Config) bool {
+	if input.NativeParity && input.ProjectStore == nil {
+		return false
+	}
 	if input.ProjectStore != nil {
 		return len(input.Projects) == 0
 	}
