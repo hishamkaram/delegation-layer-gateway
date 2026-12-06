@@ -1,5 +1,38 @@
 # Release assessment
 
+## Native parity verification — 6 December 2026
+
+The [current verification record](verification.md#december-6-codex-and-paired-source-verification)
+supersedes the pending-check status of the 4 December checkpoint below. Native
+`d39385d8` passed all 22 CI jobs and Gateway `3ca0e2a8` passed all three, including
+their Linux/macOS gates. Exact source linkage, integrated correction reviews,
+the independent evidence audit and Opus challenge completed their recorded
+scopes. New public-error regressions and guidance protect actionable failure
+reasons without inventing a capacity cause or turning a failed observation into
+a task failure.
+
+Codex execution and exact-session continuation succeeded through ChatGPT and
+Claude.ai on Home using the previously deployed Gateway/Home Native pair.
+Separate public-read acceptance using the final Native source on physical Home
+verified full file/result/log ranges, cursors, Arabic names, device access
+outside the workspace, explicit negative errors and the existing task's
+canonical closure. The newly created test resources were removed. The operator
+selected Codex only; another provider is not a prerequisite for that scoped
+claim. These results do not prove deployment of the final pair or erase the
+failed setup attempts and historical limits in the verification record.
+
+The operator approved moving
+[seven-day Cloud-login proof](cloud-login.md#acceptance-evidence) to a separate
+follow-up on 6 December. It remains unverified; the current release claims the
+recorded Codex and read/error acceptance. Other providers are outside this
+operator-selected acceptance scope. This is a scope decision, not a passing
+seven-day test.
+
+Final source publication must still follow the existing Native main-CI
+distribution-artifact contract; a successful PR build is not its publication
+artifact. A source release does not itself upgrade Home or deploy the shared
+Gateway. No Office rollout is included.
+
 ## Native parity candidate — 4 December 2026
 
 The paired implementation changes Native and Gateway together: unrestricted

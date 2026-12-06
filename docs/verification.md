@@ -1,5 +1,64 @@
 # Verification and delivery gates
 
+## December 6 Codex and paired-source verification
+
+The paired source gates passed for Native
+`d39385d8b56a594f461c425e57a0f672d22b24c0` and Gateway
+`3ca0e2a830026f07852305bd57248a7c14660997`:
+
+- [Native CI, 22 successful jobs](https://github.com/hishamkaram/delegation-layer/actions/runs/47588679756),
+  including Linux/macOS engineering, lifecycle acceptance and distribution
+  installation checks.
+- [Gateway CI, three successful jobs](https://github.com/hishamkaram/delegation-layer-gateway/actions/runs/47592094940),
+  including the complete Linux/macOS engineering gates and contributor tooling.
+  Its acceptance checkout uses the exact Native revision above. The tested PR
+  merge trees matched their corresponding source-head trees.
+- Independent Sol, Opus and Kimi reviews, affected security/concurrency review,
+  a separate test-with-evidence audit and Opus's evidence challenge completed
+  their recorded correction scopes without an outstanding confirmed finding.
+  Passing reviews do not establish untested live behavior. Symbol vulnerability
+  scans reported no affecting symbols or imported-package findings; they also
+  reported required-module findings not apparently called. These are not claims
+  that every dependency is free of vulnerabilities.
+
+The operator verified Codex execution from ChatGPT and continuation from both
+ChatGPT and Claude.ai on the physical Home Mac. The tasks preserved their Native
+session, recalled the predecessor's marker, published complete results and
+reported canonical closure. Defaults selected unrestricted execution. Sealed
+provider logs contained the requested command's start/completion pair and exit
+code zero. These were the deployed Gateway `2c85d8db` and Home Native `343dc001`
+cases, not deployment proof for the final source revisions above. Codex is the
+only provider selected for this acceptance; no other provider was substituted.
+
+An owned Darwin/arm64 CLI built from the exact Native revision above separately
+passed public-read acceptance against Home's original Native root. It read all
+200,000 fixture bytes in four ordered, version-consistent ranges through EOF,
+paged the directory, and read an Arabic filename through its byte selector. A
+device-scope read outside the workspace also returned the exact fixture bytes.
+Missing files, directory-as-file reads and a nonnumeric offset produced explicit
+`not_found`, `not_regular_file` and `invalid_request` failures without a partial
+filesystem payload. The same existing Codex successor remained ended, committed
+and canonically closed with no stops. Its 404-byte result and 1,800-byte sealed
+stdout were read through successive ranges/cursors to EOF and matched their
+accepted digests. Filtered history returned that task; this does not establish
+current lifecycle observations for every historical task. The original root
+guard was preserved, all directly invoked processes joined, and the newly owned
+workspace fixtures and candidate installation were removed.
+
+The first read controller used an unsupported flag for access inspection and
+stopped before creating its fixture. A later fixture setup was refused by the
+Home filesystem for an invalid UTF-8 filename; its created files were cleaned.
+Those attempts remain failed setup records. The successful Mac case covers the
+valid Arabic filename, not arbitrary invalid UTF-8 filenames. Original Home
+access inspection separately reported unrestricted mode at revision two.
+
+**Unverified:** deploying the final pair, a package/default-installation claim
+for that pair, Cloud refresh and [seven elapsed days](cloud-login.md#acceptance-evidence),
+and the unresolved process closure from the separate superseded S10 fixture.
+These reads did not change Home's running service or the shared Gateway, and
+did not target Office. Existing successful evidence retains its stated source,
+platform and runtime scope; the historical checkpoints below are not rewritten.
+
 ## December 4 Native parity implementation checkpoint
 
 Implementation started from Gateway
