@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  NATIVE_ACCEPTANCE_REVISION: 7480088e32d50b65b8fdd281712cac743a22094f
+  NATIVE_ACCEPTANCE_REVISION: d39385d8b56a594f461c425e57a0f672d22b24c0
   DELEGATE_ACCEPTANCE_REPOSITORY: ${{ github.workspace }}/.ci-native
 
 jobs:
