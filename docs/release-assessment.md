@@ -1,5 +1,26 @@
 # Release assessment
 
+## Gateway 0.4.0 and Delegate 0.11.0 — 6 December 2026
+
+These versions prepare the reviewed Native-parity functionality and error
+corrections described below. The release metadata changes do not change protocol
+identifiers, execution policy or the tested runtime behavior. GitHub releases
+own publication status; source metadata does not establish deployment.
+
+Native retains the reviewed SDK7 dependency
+`v0.3.1-0.20261206001856-e9587160a6a4`. The Gateway archive tag
+`archive/sdk-native-parity-20261206` preserves that exact SDK source through
+squash merge and feature-branch deletion. Before Gateway publication, its
+acceptance pin is updated to the Native main squash commit. Native publication
+requires the exact successful main-CI distribution artifact and installation
+checks; Gateway publishes its
+reviewed versioned source after its final CI.
+
+The operator-selected live scope remains Codex and the recorded read/error
+acceptance. Seven-day Cloud usability remains **Unverified** as a separate
+follow-up. Publishing these versions does not upgrade Home, deploy the shared
+Gateway or include Office rollout.
+
 ## Native parity verification — 6 December 2026
 
 The [current verification record](verification.md#december-6-codex-and-paired-source-verification)

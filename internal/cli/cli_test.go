@@ -55,8 +55,8 @@ func TestHelpVersionAndErrorsNeverEchoArgumentsOrEnvironment(t *testing.T) {
 				Version string `json:"version"`
 			}
 			require(t, json.Unmarshal([]byte(out), &reported))
-			if reported.Version != "0.3.0" {
-				t.Fatalf("public CLI software version = %q, want 0.3.0", reported.Version)
+			if reported.Version != "0.4.0" {
+				t.Fatalf("public CLI software version = %q, want 0.4.0", reported.Version)
 			}
 		}
 	}
