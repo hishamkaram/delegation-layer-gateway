@@ -53,8 +53,11 @@ and acceptance scope that apply to your installation.
 1. Host a trusted Gateway using the [deployment guide](docs/deployment.md).
 2. Install compatible Delegate and authenticate your chosen agent CLI on each
    executing device. Follow [device connection](docs/native-connect.md).
-3. Configure your MCP client with the [cloud connection guide](docs/cloud-login.md),
-   then try one bounded task and collect its result.
+3. Connect your MCP client to your Gateway's public `/mcp` endpoint and complete
+   OAuth login; see [client authorization](docs/deployment.md#gateway-configuration).
+   Then try one bounded task and collect its result.
+
+For cloud-client refresh settings, see [refresh access](docs/cloud-login.md).
 
 Clients connect over HTTPS; device connectors initiate outbound WSS connections.
 Gateway and Native setup are required, even when using one machine.
