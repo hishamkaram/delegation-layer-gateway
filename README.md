@@ -1,8 +1,68 @@
 # Delegation Layer Gateway
 
-A trusted, self-hosted gateway connecting remote MCP clients to explicitly selected
-devices running [Delegation Layer](https://github.com/hishamkaram/delegation-layer).
-Clients use MCP over HTTPS; device connectors initiate outbound WSS connections.
+**Your AI app. Your installed agents. Your machines.**
+
+Delegation Layer Gateway is a self-hosted Model Context Protocol (MCP) server
+that connects configured, authorized AI clients to agent CLIs on your own devices.
+Ask for a plan, a second review or a coding task from your existing AI interface;
+the selected agent runs the task and the result returns to that client.
+
+[Delegation Layer](https://github.com/hishamkaram/delegation-layer) runs and
+supervises the task on Mac or Linux. Gateway handles authenticated access,
+device selection and routing. One device or several can be connected; the AI
+client and agent do not have to run on different machines. You manage the agent
+installations, accounts and settings.
+
+**[Get connected](#get-connected)**
+· [Delegate overview and demo](https://github.com/hishamkaram/delegation-layer)
+· [Trust model](#ownership-and-trust)
+
+## From your AI app to a result
+
+1. **Choose where to work.** Your MCP client lists authorized devices, selects
+   one device, directory and installed provider, and supplies an explicit
+   execution budget.
+2. **Run under supervision.** Gateway routes the request to Delegate, which owns
+   admission, execution, progress, cancellation and result evidence.
+3. **Bring the result back.** Collect the result in the originating client and
+   confirm execution closure separately. If a response is lost, attempt recovery
+   using the recorded operation identity; do not start a new task while the
+   original outcome is uncertain.
+
+For example, from a configured Claude client:
+
+> On my connected device, ask Codex to review my launch plan read-only,
+> with a 90-second budget. Return the biggest risk and a safer three-step plan.
+> Collect the result and confirm execution closure.
+
+Claude and Codex are examples, not required choices. Client compatibility and
+installed-provider readiness depend on your setup. Accepted execution evidence
+does not certify that an AI recommendation is correct.
+
+For reusable planning/review specialists and recurring work, see Delegate's
+[Teams](https://github.com/hishamkaram/delegation-layer/blob/main/docs/teams.md)
+and [schedules](https://github.com/hishamkaram/delegation-layer/blob/main/docs/getting-started.md#recurring-tasks).
+These are Native capabilities; Gateway does not add a workflow engine or expose
+every Native management command as an MCP tool.
+
+## Get connected
+
+Check [compatibility and evidence](#compatibility-and-evidence) for the versions
+and acceptance scope that apply to your installation.
+
+1. Host a trusted Gateway using the [deployment guide](docs/deployment.md).
+2. Install compatible Delegate and authenticate your chosen agent CLI on each
+   executing device. Follow [device connection](docs/native-connect.md).
+3. Connect your MCP client to your Gateway's public `/mcp` endpoint and complete
+   OAuth login; see [client authorization](docs/deployment.md#gateway-configuration).
+   Then try one bounded task and collect its result.
+
+For cloud-client refresh settings, see [refresh access](docs/cloud-login.md).
+
+Clients connect over HTTPS; device connectors initiate outbound WSS connections.
+Gateway and Native setup are required, even when using one machine.
+
+## Compatibility and evidence
 
 **Gateway 0.4.0 pairs with Delegate 0.11.0.** Each new dispatch and continuation
 must explicitly choose a positive execution duration or `unlimited`; there is no
