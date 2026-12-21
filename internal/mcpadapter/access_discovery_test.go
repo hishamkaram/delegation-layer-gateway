@@ -4,10 +4,60 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/hishamkaram/delegation-layer-gateway/internal/domain"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/gateway"
 	"github.com/hishamkaram/delegation-layer-gateway/internal/protocol"
 )
+
+func TestCapabilitiesInputSupportsClientsWithoutBranchNegation(t *testing.T) {
+	f := newFixture(t, 0)
+	session := f.session(t, "inventory")
+	listed, err := session.ListTools(t.Context(), nil)
+	check(t, err)
+	for _, tool := range listed.Tools {
+		if tool.Name != "get_capabilities" {
+			continue
+		}
+		// Model a connector that checks required keys but drops branch-local
+		// negation. Keep the complete advertised schema as the server control.
+		full := sdkValue[jsonschema.Schema](t, tool.InputSchema)
+		client := sdkValue[jsonschema.Schema](t, tool.InputSchema)
+		for _, branch := range client.OneOf {
+			branch.Not = nil
+		}
+		strict, err := full.Resolve(nil)
+		check(t, err)
+		projected, err := client.Resolve(nil)
+		check(t, err)
+		for _, input := range []string{
+			`{"device_id":"device-one"}`,
+			`{"device_id":"device-one","selection":{"version":2,"scope_id":"device-filesystem","absolute_path":"/repo","access_revision":2}}`,
+			`{"device_id":"device-one","selection":{"scope_id":"workspace","relative_path":"repo"}}`,
+			`{"device_id":"device-one","project_alias":"legacy"}`,
+		} {
+			if !validJSON(strict, []byte(input)) {
+				t.Errorf("server rejected valid capability request %s", input)
+			}
+			if !validJSON(projected, []byte(input)) {
+				t.Errorf("connector rejected valid capability request %s", input)
+			}
+		}
+		for _, input := range []string{
+			`{"project_alias":"legacy"}`,
+			`{"device_id":"device-one","selection":{"scope_id":"workspace","relative_path":"repo"},"project_alias":"legacy"}`,
+			`{"device_id":"device-one","unexpected":true}`,
+		} {
+			if validJSON(strict, []byte(input)) {
+				t.Errorf("advertised schema accepted invalid capability request %s", input)
+			}
+			expectError[Capabilities](t, f.call(t, session, "get_capabilities", []byte(input)), "invalid_request")
+		}
+		return
+	}
+	t.Fatal("get_capabilities missing from tool catalog")
+}
 
 type accessPresence struct{ snapshot gateway.LinkSnapshot }
 
