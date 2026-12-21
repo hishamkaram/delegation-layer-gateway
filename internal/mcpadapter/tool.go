@@ -528,11 +528,9 @@ func constrainSelectionMode(schema *jsonschema.Schema, tool string) {
 			{Required: []string{"project_alias", "provider", "permission", "budget_seconds"}, Not: anyPresent("request_id", "selection", "native_options")},
 		}
 	case "get_capabilities":
-		schema.OneOf = []*jsonschema.Schema{
-			{Required: []string{"selection"}, Not: anyPresent("project_alias")},
-			{Required: []string{"project_alias"}, Not: anyPresent("selection")},
-			{Required: []string{"device_id"}, Not: anyPresent("selection", "project_alias")},
-		}
+		// device_id is always required. Optional selectors exclude each other.
+		// A device-only oneOf branch overlaps both when clients omit branch negation.
+		schema.Not = &jsonschema.Schema{Required: []string{"selection", "project_alias"}}
 	case "prepare_continuation":
 		// Omission inherits. An explicit value must retain its declared type.
 		for _, name := range []string{"selection", "brief"} {
