@@ -1,5 +1,17 @@
 # Release assessment
 
+## Gateway 0.4.1
+
+This patch keeps the 0.4.0 protocol and Native compatibility. It fixes the
+advertised `get_capabilities` input schema for clients checking project
+selection. Protected metrics now count Native catalog reads, task reads,
+replies and steering without recording spurious metric failures. The acceptance
+audit reader recognizes the current control classes and read-frame limits.
+The pinned Go compiler is 1.27.5.
+
+GitHub publishes the versioned source after main CI. Publication does not
+upgrade running servers or connectors. The live coverage limits below still apply.
+
 ## Gateway 0.4.0 and Delegate 0.11.0 — 6 December 2026
 
 These versions prepare the reviewed Native-parity functionality and error
