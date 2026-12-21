@@ -64,12 +64,12 @@ Gateway and Native setup are required, even when using one machine.
 
 ## Compatibility and evidence
 
-**Gateway 0.4.0 pairs with Delegate 0.11.0.** Each new dispatch and continuation
+**Gateway 0.4.1 pairs with Delegate 0.11.0.** Each new dispatch and continuation
 must explicitly choose a positive execution duration or `unlimited`; there is no
 automatic time budget. Delegate retains supervision and cancellation. Unlimited
 requests require matching Native capability support.
 
-This version adds unrestricted filesystem/cwd access for new
+The 0.4 series adds unrestricted filesystem/cwd access for new
 profiles, optional workspace restriction, Native-owned unrestricted execution
 defaults, local-task reads and current lifecycle observations. Existing profiles
 keep their prior restriction until explicitly changed. Unsupported provider

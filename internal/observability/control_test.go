@@ -107,6 +107,49 @@ func TestControlAuditPersistsCorrelationAndMeasuresFinalObservationOnce(t *testi
 	}
 }
 
+func TestNativeControlMetrics(t *testing.T) {
+	for _, tc := range []struct {
+		operation protocol.Operation
+		label     string
+		rootOnly  bool
+	}{
+		{protocol.NativeCatalogReadOp, "native_catalog_read", true},
+		{protocol.NativeTaskReadOp, "native_task_read", true},
+		{protocol.ReplyInteraction, "reply_interaction", false},
+		{protocol.SteerInteraction, "steer_interaction", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			recorder, metrics, directory := newTestRecorder(t)
+			event := completedAuditFixture()
+			event.Control.Class = routing.ControlClass(tc.operation)
+			if tc.rootOnly {
+				event.RootOnly, event.Project = true, ""
+			}
+			recorder.Record(event)
+			if rows := readAuditRecords(t, directory); len(rows) != 1 || rows[0].Event != event {
+				t.Fatal("expected one matching audit record")
+			}
+			if health := recorder.Health(); health != (Health{AuditHealthy: true}) {
+				t.Errorf("valid control reported a recorder failure: %+v", health)
+			}
+			out := httptest.NewRecorder()
+			metrics.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+			labels := `{class="` + tc.label + `",transport="reply_received"} `
+			for _, sample := range []string{
+				`gateway_events_total{event="control_completed"} 1`,
+				"gateway_control_observations_total" + labels + "1",
+				"gateway_control_observation_duration_ns_total" + labels + "37",
+				"gateway_observed_request_frame_bytes_total" + labels + "101",
+				"gateway_observed_response_frame_bytes_total" + labels + "202",
+			} {
+				if strings.Count(out.Body.String(), sample+"\n") != 1 {
+					t.Errorf("expected one metric sample %q", sample)
+				}
+			}
+		})
+	}
+}
+
 func invalidControlFixtures() map[string]Event {
 	valid := completedAuditFixture()
 	mutate := func(change func(*Event)) Event { value := valid; change(&value); return value }

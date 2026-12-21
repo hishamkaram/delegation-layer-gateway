@@ -42,32 +42,42 @@ CONTROL_CODES = frozenset(
         "recovery_blocked",
     }
 )
-CONTROL_CLASSES = frozenset(
+# Mirror protocol.Operation.RootRouted and the v3 read response classes.
+ROOT_READ_CLASSES = frozenset(
     {
-        "prepare",
         "context_inspect",
-        "admit",
-        "resolve",
-        "resume_existing",
-        "fence_absent",
-        "status",
-        "collect",
-        "result_chunk",
-        "cancel",
-        "origin_barrier",
         "origin_inventory",
-        "origin_reopen",
         "resolve_project",
+        "select_project",
+        "provider_models",
+        "filesystem_scopes",
+        "list_directory",
+        "read_file",
+        "inspect_file",
+        "inspect_git",
+        "native_task_read",
+        "native_catalog_read",
     }
 )
-# Go Event.validControlIdentity uses protocol.Operation.RootRouted for this scope.
-ROOT_ROUTED_CONTROL_CLASSES = frozenset(
-    {
-        "context_inspect",
-        "origin_barrier",
-        "origin_inventory",
-        "origin_reopen",
-        "resolve_project",
+ROOT_ROUTED_CONTROL_CLASSES = ROOT_READ_CLASSES | {"origin_barrier", "origin_reopen"}
+LARGE_RESPONSE_CLASSES = ROOT_READ_CLASSES | {
+    "resolve",
+    "status",
+    "collect",
+    "result_chunk",
+}
+CONTROL_CLASSES = (
+    ROOT_ROUTED_CONTROL_CLASSES
+    | LARGE_RESPONSE_CLASSES
+    | {
+        "prepare",
+        "admit",
+        "continue",
+        "resume_existing",
+        "fence_absent",
+        "cancel",
+        "reply_interaction",
+        "steer_interaction",
     }
 )
 CONNECTION_CODES = frozenset(
@@ -129,13 +139,17 @@ def control_metadata(value):
         type(value) is dict
         and CONTROL_FIELDS <= set(value)
         and set(value) <= CONTROL_FIELDS | {"connection", "request_id"}
+        and type(value["class"]) is str
         and value["class"] in CONTROL_CLASSES
         and value["actor"] in {"principal", "local_admin"}
         and value["authorization"] in DECISIONS
         and value["recheck"] in DECISIONS
         and bounded_integer(value["control_observation_duration_ns"], (1 << 63) - 1)
         and bounded_integer(value["request_frame_bytes"], 1 << 20)
-        and bounded_integer(value["response_frame_bytes"], 1 << 20)
+        and bounded_integer(
+            value["response_frame_bytes"],
+            (8 if value["class"] in LARGE_RESPONSE_CLASSES else 1) << 20,
+        )
         and type(value["response_known"]) is bool
         and value["response_known"] == (value["response_frame_bytes"] > 0),
         "invalid audit control",
