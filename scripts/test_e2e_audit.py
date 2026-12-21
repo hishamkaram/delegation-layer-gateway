@@ -103,6 +103,15 @@ class MetadataRecordTests(unittest.TestCase):
             "origin_inventory",
             "origin_reopen",
             "resolve_project",
+            "select_project",
+            "provider_models",
+            "filesystem_scopes",
+            "list_directory",
+            "read_file",
+            "inspect_file",
+            "inspect_git",
+            "native_task_read",
+            "native_catalog_read",
         ):
             with self.subTest(control_class=control_class):
                 value = root_control(control_class)
@@ -115,6 +124,27 @@ class MetadataRecordTests(unittest.TestCase):
             "root_only": False,
         }
         self.assertEqual(list(audit.records(line(generic))), [(0, generic)])
+
+    def test_control_frame_sizes_follow_read_and_mutation_limits(self):
+        for name in ("native_catalog_read", "native_task_read", "status", "collect"):
+            with self.subTest(name=name):
+                value = completed_control()
+                value["control"]["class"] = name
+                value["control"]["response_frame_bytes"] = 8 << 20
+                self.assertEqual(list(audit.records(line(value))), [(0, value)])
+                value["control"]["response_frame_bytes"] += 1
+                self.assert_rejected(value)
+                value["control"]["response_frame_bytes"] = 202
+                value["control"]["request_frame_bytes"] = (1 << 20) + 1
+                self.assert_rejected(value)
+        for name in ("continue", "reply_interaction", "steer_interaction"):
+            with self.subTest(name=name):
+                value = completed_control()
+                value["control"]["class"] = name
+                self.assertEqual(list(audit.records(line(value))), [(0, value)])
+                value["control"]["response_frame_bytes"] = (1 << 20) + 1
+                self.assert_rejected(value)
+                self.assert_rejected(root_control(name))
 
     def test_root_scope_refuses_invalid_types_and_identity_combinations(self):
         for invalid in (None, 0, 1, "true", [], {}):
@@ -223,6 +253,7 @@ class MetadataRecordTests(unittest.TestCase):
         for field, bad in (
             ("unapproved", "private-canary-content"),
             ("class", "unknown"),
+            ("class", ["native_catalog_read"]),
             ("actor", "unknown"),
             ("authorization", "unknown-decision"),
             ("recheck", "unknown-decision"),

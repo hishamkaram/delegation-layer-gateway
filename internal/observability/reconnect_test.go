@@ -15,7 +15,7 @@ func reconnectEvent(code Code, boot domain.BootEpoch, counter uint64) Event {
 	return Event{Code: code, Device: "device-one", Credential: CredentialIdentity{DeviceID: "device-one", Epoch: "epoch-one", Generation: 7}, Connection: domain.ConnectionGeneration{BootEpoch: boot, Counter: counter}}
 }
 
-func newReconnectRecorder(t *testing.T) (*Recorder, *Metrics, string) {
+func newTestRecorder(t *testing.T) (*Recorder, *Metrics, string) {
 	t.Helper()
 	directory := privateDirectory(t)
 	audit, err := Open(directory, time.Now)
@@ -64,7 +64,7 @@ func TestDeviceReconnectionsCountOnlyEstablishedRepeatGenerations(t *testing.T) 
 		{name: "failed-and-closed", events: []Event{reconnectEvent(DeviceConnectionFailed, "boot-one", 2), reconnectEvent(DeviceDisconnected, "boot-one", 3)}, want: 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			recorder, metrics, directory := newReconnectRecorder(t)
+			recorder, metrics, directory := newTestRecorder(t)
 			for _, event := range test.events {
 				recorder.Record(event)
 			}
@@ -86,7 +86,7 @@ func TestDeviceReconnectionsCountOnlyEstablishedRepeatGenerations(t *testing.T) 
 }
 
 func TestInvalidReconnectionMetadataReachesNeitherSink(t *testing.T) {
-	recorder, metrics, directory := newReconnectRecorder(t)
+	recorder, metrics, directory := newTestRecorder(t)
 	invalid := reconnectEvent(DeviceConnected, "boot-one", 2)
 	invalid.Credential.DeviceID = "another-device"
 	recorder.Record(invalid)
