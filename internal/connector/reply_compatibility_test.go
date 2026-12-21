@@ -268,14 +268,13 @@ func TestCompatibilityOneSecondBudgetCanPreemptLaterNativeFailure(t *testing.T) 
 
 func waitForCompatibilityContextStart(t *testing.T, f *fixture, before int) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, call := range f.calls()[before:] {
-			if call.Command == "context" {
-				return
-			}
+	// The blocked helper publishes its start marker after closing the call log.
+	// Reading the log earlier can observe file creation before the first append.
+	waitStarted(t, f.config.Projects[0].Root, 1)
+	for _, call := range f.calls()[before:] {
+		if call.Command == "context" {
+			return
 		}
-		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("controlled Native preflight did not start")
 }
